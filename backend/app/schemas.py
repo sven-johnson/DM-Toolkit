@@ -799,3 +799,76 @@ class StorylineImportResult(BaseModel):
     scenes_created: int
     scenes_updated: int
     errors: list[str] = []
+
+
+# ---------------------------------------------------------------------------
+# Combat Planner — Damage Source (Task 1.1)
+# ---------------------------------------------------------------------------
+
+
+class DamageSourceCreate(BaseModel):
+    character_id: Optional[str] = None
+    monster_stat_block_id: Optional[str] = None
+    name: str
+    kind: Optional[str] = None
+    usage_type: str = "at_will"
+    damage_dice_count: int = 1
+    damage_die_size: int = 6
+    flat_modifier: int = 0
+    average_override: Optional[float] = None
+    damage_type: Optional[str] = None
+    range_text: Optional[str] = None
+    attack_bonus: Optional[int] = None
+    save_dc: Optional[int] = None
+    save_ability: Optional[str] = None
+    notes: Optional[str] = None
+    sort_order: int = 0
+
+    @model_validator(mode="after")
+    def _check_one_owner(self) -> "DamageSourceCreate":
+        if (self.character_id is None) == (self.monster_stat_block_id is None):
+            raise ValueError("Exactly one of character_id or monster_stat_block_id must be set")
+        return self
+
+
+class DamageSourceUpdate(BaseModel):
+    name: Optional[str] = None
+    kind: Optional[str] = None
+    usage_type: Optional[str] = None
+    damage_dice_count: Optional[int] = None
+    damage_die_size: Optional[int] = None
+    flat_modifier: Optional[int] = None
+    average_override: Optional[float] = None
+    damage_type: Optional[str] = None
+    range_text: Optional[str] = None
+    attack_bonus: Optional[int] = None
+    save_dc: Optional[int] = None
+    save_ability: Optional[str] = None
+    notes: Optional[str] = None
+    sort_order: Optional[int] = None
+
+
+class DamageSourceRead(BaseModel):
+    id: int
+    character_id: Optional[str]
+    monster_stat_block_id: Optional[str]
+    name: str
+    kind: Optional[str]
+    usage_type: str
+    damage_dice_count: int
+    damage_die_size: int
+    flat_modifier: int
+    average_override: Optional[float]
+    damage_type: Optional[str]
+    range_text: Optional[str]
+    attack_bonus: Optional[int]
+    save_dc: Optional[int]
+    save_ability: Optional[str]
+    notes: Optional[str]
+    sort_order: int
+    average_damage: float
+    dice_notation: str
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {"from_attributes": True}

@@ -1,0 +1,1744 @@
+# Combat Planner Rework: Build Instructions
+
+Read docs/COMBAT_PLANNER_REWORK.md and work through all incomplete tasks
+in order. Before beginning each task, state the task number and name, then
+present a plan and wait for my approval before writing any code. After I
+approve, implement the task, verify all completion criteria pass, update
+the task Status to `[x] Complete`, then stop and wait for me to confirm
+before moving to the next task. Do not skip tasks or combine tasks.
+
+**Rules Claude Code must follow:**
+- Never begin a task until the previous task's Status is marked `[x] Complete`
+- Always present a plan and receive explicit approval before writing any code
+- Always verify all completion criteria before marking a task done
+- If a task fails or produces unexpected results, stop and report. Do not proceed.
+- Before planning any task, inspect the existing code that task touches. This file
+  describes intended behavior. The codebase is the source of truth for file paths,
+  names, and patterns. When they differ, say so in the plan.
+- All tasks assume the project context in CLAUDE.md
+- All new code must be covered in unit tests, each step is not complete until all unit tests are successful
+
+---
+
+## Why This Rework Exists
+
+The current Monster Factory auto-generates a full encounter and recalculates everything
+when any input changes. This rework changes the model from "generate and rebalance" to
+"budget and allocate":
+
+- The DM sets a **combat budget** (how many nova rounds, sustained rounds, and rounds to TPK).
+- The app computes an **HP budget** and a **damage budget** from the party.
+- The DM builds the combat by hand, with a **running tally** of how the current allocation
+  compares to the budget.
+- Generation still exists, but only as a **quickstart template** the DM loads and then edits.
+- Nothing the DM edits is ever overwritten automatically.
+
+Design goal: speed without reducing DM agency. Helpers do arithmetic and bookkeeping.
+The DM makes every decision.
+
+---
+
+## Glossary (use these terms in code comments, UI copy, and API docs)
+
+| Term | Meaning |
+|---|---|
+| **Damage Source** | A reusable record owned by one character or one monster. One dice expression plus a flat modifier. Example: "Dagger, 1d4+4". Edit it once and every turn that uses it updates. |
+| **Turn** | One creature's damage output for a round, built from entries. Each entry is a damage source plus a quantity (or a manual custom entry). Characters have nova, sustained, and variant turns. Monsters have a standard turn. |
+| **Round** | A party-level unit used only for budgets. A **nova round** assumes the party uses its nova turns. A **sustained round** assumes sustained turns. |
+| **Combat Budget** | The numbers for one planned combat: nova rounds, sustained rounds, TPK rounds, and target hit chances. |
+| **HP Budget** | Total monster HP the party can remove across the planned nova and sustained rounds. |
+| **Damage Budget** | Total monster damage per round that produces the target rounds to TPK. |
+| **Allocation** | How the HP budget is currently divided among the monsters in the combat. |
+| **Planned Combat** | A saved combat: party snapshot, budget, and monster entries. Stored in the existing saved_encounters tables. UI and API copy say "Planned Combat". |
+| **Quickstart Template** | A loadable starting point (composition plus HP and damage shares) that fills in a planned combat. Always editable afterward. |
+| **Preset** | A named set of default round counts and hit chances (Easy, Medium, Hard, Lethal). Editable per GM profile and per combat. |
+| **Auto Turn** | A monster's primary turn when it is derived automatically as its highest-damage at-will option. The DM can pin a different turn (manual mode). |
+| **Resolved Monster** | The final stats of a monster in one combat, produced by the layered resolver (library values, then tag effects, then per-combat overrides). Every consumer reads this, never raw columns. |
+| **Balance Mode** | How a planned combat models the party. Only `white_box` exists today: every attack hits, focus fire never happens, cover never matters. Future modes add tactical adjustments. |
+
+Multiattack has no special mechanic. A monster that attacks three times has an entry
+with quantity 3, or several entries. Example: a monster with "Multiattack. Makes three
+Arcane Burst attacks" and Arcane Burst at 3d10+3 (19.5 average) has a turn with that source
+at quantity 3, total 58.5 per round. Legendary and lair damage can be added as entries
+with a note.
+
+---
+
+## Core Formulas (all single-target, all-hit, average damage)
+
+```
+damage_source_average = dice_count x (die_size + 1) / 2 + flat_modifier
+                        (or average_override when set)
+
+turn_total             = sum(entry.quantity x damage_source_average)  [manual entries use their typed average]
+
+party_nova             = sum of each character's primary nova turn total
+party_sustained        = sum of each character's primary sustained turn total
+
+hp_budget              = (nova_rounds x party_nova) + (sustained_rounds x party_sustained)
+damage_budget_per_round = party_total_hp / tpk_rounds
+
+allocated_hp           = sum(entry.count x entry.hp_each)
+monster_damage_per_round = sum(entry.count x monster primary turn total)
+
+rounds_to_tpk_current  = party_total_hp / monster_damage_per_round
+rounds_to_clear_current = party spends nova rounds first (up to nova_rounds), then sustained
+                         rounds, until allocated_hp is removed. Last round is fractional.
+weakest_pc_clock       = party_lowest_hp / monster_damage_per_round   (informational, assumes focus fire)
+
+hit_chance (d20 rule system) = clamp((21 - (defense - attack_bonus)) / 20, 0.05, 0.95)
+
+budget_band            = "under" below (100 - tolerance)%, "on target" within tolerance,
+                         "over" above (100 + tolerance)%.  tolerance default 10%.
+```
+
+Hit chance is computed by the rule system class (it is die-specific), not by shared code.
+Hit chance never changes the HP budget or damage budget. It is a separate tool for
+choosing monster AC and monster attack bonus.
+
+---
+
+## Ground Rules (apply to every task)
+
+1. **No silent recalculation.** Generation runs only on an explicit user action
+   ("Generate starting point"). Edited values are never overwritten. The one exception is a
+   monster's Auto Turn (Task 1.2), which is derived from that monster's own damage sources,
+   is labeled "Auto" in the UI, and can be pinned to manual at any time.
+2. **Budgets are guides.** Over or under budget never blocks saving. Show it clearly and neutrally.
+3. **Single-target math only.** Do not add area or multi-target multipliers in this build.
+4. **No publisher content.** Seeded names are generic archetypes or public-domain folklore.
+   No stat blocks, spell text, or proprietary creature names.
+5. **Keep existing table names.** Evolve saved_encounters, saved_encounter_monster,
+   monster_stat_block, encounter_template, and the turn tables in place. UI says "Planned Combat".
+6. **Shared test vectors.** Budget math exists in Python (authoritative) and TypeScript
+   (live UI). Both must pass the same JSON vector file.
+7. **Colors never carry meaning alone.** Every status color pairs with text or an icon.
+8. **Legacy data survives.** Migrations are non-destructive and reversible.
+9. **White-box is a mode, not an assumption.** Budget math reads its party and monster
+   numbers through the resolver and the adjustments hook (Tasks 1.3 and 2.2). Never hardcode
+   "all attacks hit, no tactics" inside a formula. Today the hook is neutral. Later modes
+   plug into it without rewriting calculators.
+10. **Read resolved stats only.** The budget calculator, stat block, D&D Beyond export, VTT export,
+   hit chance tool, and tally all read the Resolved Monster. No component reads a monster's
+   raw hp, ac, or damage columns directly when a combat is involved.
+11. **Do not build tag effects, tactical modeling, or AoE here.** Leave the extension points
+   described in "Designed-For Future Work" and nothing more.
+
+---
+
+## Designed-For Future Work (do not build in this rework)
+
+These are out of scope. The data model and resolver in this rework must not block them.
+
+**Monster tags with effects.** Tags such as "glass cannon", "ranged attacker", "melee bruiser",
+"high defense", "fire immune", "poison immune" will later carry effects applied during
+resolution. Planned effect shapes (documentation only, no code):
+- ac_delta: relative to the combat's baseline AC (high defense = +2)
+- hp_multiplier and damage_multiplier (glass cannon: damage up, HP and AC down)
+- add_immunity, add_resistance, add_vulnerability: generate the stat block defense lines
+- add_trait: appends a named trait text or a damage source
+Tags will be stackable, ordered, and per-GM-profile editable. They apply in a fixed layer
+between library values and per-combat overrides, so a per-combat override always wins.
+What this rework provides for it: tags stored as normalized slug keys (Task 1.4), a
+baseline_ac on the planned combat (Task 1.3), and a resolver with an empty tag layer (Task 1.3).
+
+**Tactical (play-aware) balancing.** White-box math assumes every attack hits and nobody
+focus-fires. A tactical party (burst down the glass cannon before it acts, use cover) makes
+a white-box "death trap" into a stomp. Future balance modes would adjust expected values:
+kill-before-acting probability for fragile high-damage monsters, cover and hit-chance
+reductions, uptime of monster damage. What this rework provides for it: balance_mode and a
+neutral model_adjustments structure on the planned combat (Task 1.3), calculators that
+accept adjustments (Task 2.2), per-monster damage_per_hp already in the tally (the signal
+that identifies glass cannons), and the optional kill-order curve (Task 6.1).
+---
+
+## Phase 1: Data Model
+
+---
+
+### Task 1.1 - Damage Source Table
+
+**Status:** [x] Complete
+
+**Depends on:** Nothing
+
+**Prompt:**
+```
+Starting the combat planner rework. Read CLAUDE.md and docs/COMBAT_PLANNER_REWORK.md
+(Glossary and Core Formulas). Inspect the existing characters, monster_stat_block,
+character_combat_turn, and character_combat_turn_line_item models first.
+Present a plan before writing any code.
+
+## New table: damage_source
+A reusable damage record owned by exactly one character OR one monster.
+
+Fields:
+- id (PK, int)
+- character_id (FK -> characters, nullable, CASCADE delete)
+- monster_stat_block_id (FK -> monster_stat_block, nullable, CASCADE delete)
+- name (string, max 100, required)
+- kind (string, max 50, nullable) free text tag, e.g. "weapon", "spell", "feature"
+- usage_type (enum: at_will | recharge | limited | reaction | legendary | lair, default at_will)
+  Used by monster Auto Turn derivation (Task 1.2). Only at_will sources are candidates for
+  the automatic primary turn. Characters can ignore it.
+- damage_dice_count (int, default 1, min 0)  0 allows flat-only damage
+- damage_die_size (int, default 6, 1 to 100)
+- flat_modifier (int, default 0)
+- average_override (float, nullable) advanced escape hatch; when set it replaces the computed average
+- damage_type (string, max 50, nullable) free text
+- range_text (string, max 50, nullable) free text, e.g. "melee 5 ft"
+- attack_bonus (int, nullable) to-hit bonus for this source
+- save_dc (int, nullable) display only
+- save_ability (string, max 20, nullable) display only
+- notes (text, nullable)
+- sort_order (int, default 0)
+- created_at, updated_at
+
+Constraints:
+- CHECK that exactly one of character_id and monster_stat_block_id is non-null
+- UNIQUE (character_id, name) and UNIQUE (monster_stat_block_id, name).
+  MySQL treats NULLs as distinct in unique indexes, so these two constraints work together.
+- Index on each owner column
+
+## Not stored
+average_damage is computed at the application layer from the formula in Core Formulas.
+Add it as a property or serialized field, never a column.
+
+## Requirements
+- SQLAlchemy model with full type hints, Alembic migration (up and down)
+- Pydantic schemas: DamageSourceCreate, DamageSourceUpdate, DamageSourceRead (includes average_damage and dice_notation string like "2d8+3")
+- No seed data
+
+Do not write any code until I approve the plan.
+```
+
+**Completion Criteria:**
+- [x] `damage_source` model and migration created, runs cleanly up and down
+- [x] Owner CHECK constraint works (insert with both or neither owner fails)
+- [x] Per-owner unique name constraints work
+- [x] DamageSourceRead includes computed average_damage and dice_notation
+- [x] usage_type present with default at_will
+- [x] No existing tables altered
+
+---
+
+### Task 1.2 - Turn Entries Reference Damage Sources, Monsters Get Turns
+
+**Status:** [ ] Not started
+
+**Depends on:** Task 1.1 complete
+
+**Prompt:**
+```
+Continuing the combat planner rework. Turn line items need to reference damage sources
+with a quantity, and monsters need turns too. Read CLAUDE.md. Inspect the current
+character_combat_turn and character_combat_turn_line_item models and every service,
+router, and component that uses them. Present a plan before writing any code.
+
+## Line item changes (character_combat_turn_line_item)
+Add:
+- damage_source_id (FK -> damage_source, nullable, ON DELETE RESTRICT)
+- quantity (int, default 1, CHECK >= 1)
+
+Make nullable: name, average_damage.
+CHECK: a row must have either damage_source_id, or both name and average_damage (a manual custom entry).
+
+Resolved values (computed, never stored):
+- entry_name = source.name when source-backed, else the row's name
+- entry_average = source.average_damage when source-backed, else the row's average_damage
+- entry_subtotal = entry_average x quantity
+
+Existing rows are untouched (they remain manual entries with quantity 1).
+
+## Monsters get turns (decided: generalize the existing table)
+Use Option A. Generalize character_combat_turn: add nullable monster_stat_block_id, make
+character_id nullable, CHECK exactly one owner, and add turn_type value 'standard'.
+Do not build parallel monster tables. List the blast radius (files touched) in the plan.
+Keep existing table names.
+
+## Monster Auto Turn (automatic primary turn)
+Monster primary turns are derived automatically from the monster's own damage sources.
+Add to monster_stat_block: primary_turn_mode (enum: auto | manual, default auto).
+
+Candidate rounds for auto mode, all at-will only (usage_type = at_will):
+1. Every turn the monster owns (standard or variant) whose entries are all at_will sources.
+   This is how a multiattack is represented: one turn, one source at quantity 3.
+2. Each single at_will source on its own at quantity 1, when no turn already contains it.
+The Auto Turn is the candidate with the highest turn_total. Ties go to the lowest
+sort_order. Non-at-will sources (recharge, limited, reaction, legendary, lair) are never
+candidates and are never summed into the Auto Turn. They stay visible on the turn editor
+and stat block.
+
+Example: Multiattack (Arcane Burst x3, 3d10+3 each, 19.5 average) totals 58.5, which beats
+a single Arcane Burst at 19.5 or any 1/day spell, so it is the Auto Turn. If the monster
+also has an at-will 8d6 area spell, that single source is a candidate at its single-target
+average (28.0) and loses to the multiattack.
+
+Behavior:
+- In auto mode, the primary turn is recomputed whenever the monster's sources or turns change.
+  The UI shows an "Auto" badge and the chosen option's name and total, for example
+  "Auto: Multiattack, 58.5 per round".
+- Marking any turn primary by hand switches the monster to manual mode. A "Return to Auto"
+  action switches back and recomputes.
+- If no candidate exists (no at-will sources), there is no primary turn and monster damage is
+  0 with a visible "No damage defined" notice. Do not guess.
+- Implement as a pure function derive_auto_turn(monster) -> turn_id | candidate description,
+  next to the other calculators, with no database access. The service applies the result.
+- Planned combat entries read the monster's resolved primary turn. A per-combat damage override
+  (Task 1.3) beats the Auto Turn.
+- Auto Turn uses the white-box rule: highest raw total. Do not factor in tactics, range, or
+  fragility here. That belongs to the future balance modes.
+
+Rules, enforced at the application layer:
+- Character turn_type: nova | sustained | variant
+- Monster turn_type: standard | variant
+- At most one is_primary turn per owner per turn_type (existing behavior, extend to monsters)
+- Monster primary turns in auto mode are system-managed. Reject manual is_primary edits
+  unless the same request switches the monster to manual mode.
+- A turn entry may only reference a damage source owned by the same owner as the turn
+
+## Requirements
+- Alembic migration, non-destructive, up and down
+- Update the turn_total computation (service layer) to use resolved entry averages
+- Update existing tests, add tests: source-backed entry total, quantity multiplier,
+  manual entry still works, cross-owner reference rejected, monster primary turn uniqueness,
+  derive_auto_turn cases: multiattack beats single attack (3 x 19.5 = 58.5), non-at-will source
+  excluded, tie-break, no candidates, switch to manual and back to auto, recompute on source edit
+- Existing character combat profile nova/sustained values must be unchanged for current data
+
+Do not write any code until I approve the plan.
+```
+
+**Completion Criteria:**
+- [ ] Line items support damage_source_id and quantity with the CHECK constraint
+- [ ] Monsters can own turns via the generalized table (Option A)
+- [ ] Monster Auto Turn derives the highest at-will option, labeled Auto, pinnable to manual
+- [ ] Multiattack example yields 58.5 and non-at-will sources are never auto-summed
+- [ ] Turn totals use resolved averages; existing character nova/sustained unchanged
+- [ ] Cross-owner source references rejected
+- [ ] Migration reversible, existing data intact
+- [ ] All new and existing tests pass
+
+---
+
+### Task 1.3 - Combat Budget Fields, Presets, and Template Shares
+
+**Status:** [ ] Not started
+
+**Depends on:** Task 1.2 complete
+
+**Prompt:**
+```
+Continuing the combat planner rework. Adding budget fields to planned combats (the
+existing saved_encounters tables), difficulty presets to GM profiles, and share fields
+to quickstart templates. Read CLAUDE.md. Inspect the saved_encounters,
+saved_encounter_monster, encounter_template, encounter_template_slot, and GM profile
+settings models. Present a plan before writing any code.
+
+## New table: combat_difficulty_preset (belongs to a GM profile)
+- id (PK), gm_profile_id (FK, CASCADE), name (string), sort_order (int)
+- nova_rounds (DECIMAL(4,1)), sustained_rounds (DECIMAL(4,1)), tpk_rounds (DECIMAL(4,1))
+- target_player_hit_pct (int, 5 to 95): how often the party should hit monster AC
+- target_monster_hit_pct (int, 5 to 95): how often monsters should hit average party AC
+- created_at, updated_at
+
+Seed these four for every existing GM profile and copy them when a profile is created.
+These are starting defaults the DM can edit, not rules:
+
+| Preset | Nova rounds | Sustained rounds | TPK rounds | Player hit % | Monster hit % |
+|---|---|---|---|---|---|
+| Easy | 1 | 1 | 8 | 65 | 50 |
+| Medium | 1 | 2 | 6 | 55 | 60 |
+| Hard | 2 | 2 | 4.5 | 50 | 65 |
+| Lethal | 2 | 3 | 3 | 45 | 70 |
+
+## saved_encounters changes (Planned Combat)
+Add:
+- preset_id (FK -> combat_difficulty_preset, nullable, SET NULL) reference only
+- nova_rounds, sustained_rounds, tpk_rounds (DECIMAL(4,1)) copied from the preset, then independent
+- target_player_hit_pct, target_monster_hit_pct (int) copied from the preset, then independent
+- party_avg_attack_bonus (float, nullable)
+- baseline_ac (int, nullable) the combat's reference monster AC. The hit chance tool defaults
+  to it, and future tags express AC changes relative to it. Null means use the preset target
+  hit chance to suggest one.
+- balance_mode (string, max 30, default 'white_box') only 'white_box' is valid now. Store it as
+  a string, not a DB enum, so future modes need no migration.
+- model_adjustments (JSON, nullable) reserved. Null means neutral. Not shown in the UI. Schema is
+  defined in Task 2.2.
+- campaign_id (FK -> campaigns, nullable) only if not already present
+- notes (text, nullable)
+- status (enum: draft | ready, default draft)
+Verify the existing party snapshot columns (party_size, party_avg_level, party_avg_hp,
+party_total_hp, party_lowest_hp, party_avg_ac, party_nova_damage, party_sustained_damage)
+are present and reuse them. Do not duplicate.
+Existing rows get sensible defaults copied from the Medium preset.
+
+## saved_encounter_monster changes (combat entries)
+Add per-combat overrides so tuning a combat does not edit the library monster:
+- hp_each (int, nullable) null means use the monster's own hp
+- ac_override (int, nullable)
+- attack_bonus_override (int, nullable) applies to all of that monster's sources for display and hit chance
+- name_override (string, nullable)
+- damage_override (float, nullable) per-round damage for this entry's monster, replacing its
+  resolved primary turn total for this combat only
+- hp_locked (boolean, default false) excluded from "distribute remainder"
+- notes (text, nullable)
+Effective value rule: override if set, else source or monster value. Implement as ONE shared
+resolver, resolve_monster(monster, entry, combat) -> ResolvedMonster, used everywhere
+(Ground Rule 10). It applies layers in a fixed order:
+  1. library values (monster_stat_block and its resolved primary turn, including Auto Turn)
+  2. tag effects (an empty no-op layer in this rework, but present as a named step, so future
+     tags plug in here)
+  3. per-combat overrides on the entry (hp_each, ac_override, attack_bonus_override,
+     damage_override, name_override)
+ResolvedMonster carries name, hp_each, ac, attack_bonus, damage_per_round, and a provenance
+note per field (library | tag | override) for the Show-the-Math panel in Task 7.1.
+
+## encounter_template_slot changes (quickstart templates)
+Add:
+- label (string, nullable) suggested monster name
+- hp_share_pct (int, nullable) explicit share of the HP budget for this slot (whole slot, all copies)
+- damage_share_pct (int, nullable) explicit share of the damage budget
+- attacks_per_round (int, nullable) quantity used when building the starting turn
+When a share is null, the quickstart derives it from role weights (the existing hp_share_tier
+and damage_profile multipliers on CombatRoleArchetype). Do not seed explicit shares for the
+existing eight templates.
+
+## GM profile warning/display settings
+Add budget_tolerance_pct (int, default 10) to the existing warning settings table.
+
+## Requirements
+- Alembic migration, non-destructive, up and down
+- Models and schemas updated with full type hints
+- Seed presets for existing profiles in the migration
+
+Do not write any code until I approve the plan.
+```
+
+**Completion Criteria:**
+- [ ] combat_difficulty_preset table created and seeded for all existing GM profiles
+- [ ] New profiles receive the four default presets
+- [ ] saved_encounters has budget, hit-chance target, preset reference, notes, and status fields
+- [ ] saved_encounter_monster has all override and lock fields, including damage_override
+- [ ] saved_encounters has baseline_ac, balance_mode (default white_box), and model_adjustments (null)
+- [ ] resolve_monster exists with library, tag (no-op), and override layers, and has tests
+- [ ] encounter_template_slot has label, share, and attacks_per_round fields
+- [ ] budget_tolerance_pct added with default 10
+- [ ] No duplicated party snapshot columns
+- [ ] Migration runs cleanly up and down, existing planned combats load unchanged
+
+---
+
+### Task 1.4 - Monster Library Fields and Legacy Action Migration
+
+**Status:** [ ] Not started
+
+**Depends on:** Tasks 1.1, 1.2, 1.3 complete
+
+**Prompt:**
+```
+Continuing the combat planner rework. Monsters become first-class library records,
+accessible like characters and wiki articles. Read CLAUDE.md. Inspect how wiki articles
+and characters store images, and how monster_stat_block stores actions. Present a plan
+before writing any code.
+
+## monster_stat_block additions
+- external_id (string UUID, unique, generated on create) stable identifier for the future
+  VTT import and API. Backfill existing rows.
+- image reference: match exactly how wiki articles store images (inspect and reuse that
+  mechanism and its upload endpoint pattern). Add whatever columns that pattern needs.
+- tags (JSON array of strings, default empty). Store each tag as a normalized lowercase slug
+  (for example "glass-cannon", "fire-immune"). Provide a normalize_tag helper and use it on every
+  write. Tags carry no behavior in this rework: they are labels for search and filtering. A future
+  tag_definition table will attach effects to these slugs, so do not change the slug format later.
+- notes (text, nullable)
+- origin (enum: manual | quickstart | legacy | fork, default manual)
+Treat the existing is_saved_template column as "in library". Monsters created by a
+quickstart start with is_saved_template=false (combat-local) until the user saves them
+to the library. The library list shows only is_saved_template=true.
+
+## Legacy action migration
+Existing monsters store actions as a JSON array. Write an idempotent data migration
+(or a management command with a dry-run flag, your recommendation in the plan) that, for
+each existing monster:
+1. Creates a damage_source for each action that has dice and a damage type, parsing
+   damage_dice (e.g. "2d6") and damage_bonus into dice_count, die_size, flat_modifier.
+   Carry over name, damage_type, range, attack_bonus, and description (as notes).
+2. Creates a standard turn for the multiattack (one entry per source with quantities where
+   determinable from attack_count and multiattack text), plus single-source candidates as
+   needed, and leaves primary_turn_mode = auto so the Auto Turn picks the highest at-will option.
+3. Marks origin=legacy.
+Leave the legacy actions JSON column in place and mark it deprecated in a code comment.
+Legendary and lair JSON stay as display text and are not migrated into sources.
+Log what was converted and what could not be parsed.
+
+## Requirements
+- Alembic migration plus the migration script, reversible where possible
+- Dry-run output reviewed before the real run
+- Tests: dice parsing ("1d8", "2d6", with and without bonus), idempotency (running twice creates no duplicates)
+
+Do not write any code until I approve the plan.
+```
+
+**Completion Criteria:**
+- [ ] external_id added and backfilled, unique
+- [ ] Image storage matches the wiki pattern
+- [ ] tags, notes, origin added
+- [ ] Library flag behavior documented (is_saved_template means in library)
+- [ ] Legacy migration is idempotent and has a dry-run mode
+- [ ] Existing monsters have damage sources and a primary standard turn after migration
+- [ ] Unparseable actions are logged, not dropped
+- [ ] Tests pass
+
+---
+
+### Task 1.5 - Name Suggestions
+
+**Status:** [ ] Not started
+
+**Depends on:** Task 1.3 complete
+
+**Prompt:**
+```
+Continuing the combat planner rework. Monster names and damage source names should offer
+a list of defaults while always allowing free text. Read CLAUDE.md. Check the existing
+AbilityFlavor library, which already holds generic attack names. Present a plan before
+writing any code.
+
+## New table: name_suggestion
+- id (PK)
+- kind (enum: monster | damage_source)
+- name (string, max 100)
+- tags (JSON array, nullable) e.g. creature type or role hints
+- gm_profile_id (FK, nullable, CASCADE) null means a global default
+- is_custom (boolean) true for user-added entries
+- created_at
+UNIQUE (kind, name, gm_profile_id)
+
+## Seeding
+- damage_source: seed from the existing AbilityFlavor names (Slash, Bite, Claw, Strike, etc.)
+  plus a small set of extras (Sword Strike, Dagger Stab, Bow Shot, Bolt, Burst, Smite, Hex).
+- monster: seed roughly 60 generic names across archetypes: humanoids (Bandit, Cultist,
+  Guard, Scout, Knight, Archer, Mage, Thug), animals (Wolf, Bear, Boar, Giant Spider, Serpent),
+  undead (Skeleton, Zombie, Ghoul, Wraith, Shade), folklore (Oni, Djinn, Troll, Ogre,
+  Harpy, Minotaur, Griffon, Hydra, Wyvern, Drake, Golem, Treant, Imp), and generic
+  roles (Brute, Skirmisher, Sentinel, Warden, Stalker).
+- Do NOT seed proprietary creature names or trademarked terms. Add a blocklist test with
+  a small list of terms that must never appear in seeds (examples: beholder, mind flayer,
+  illithid, displacer beast, owlbear, tarrasque, gelatinous cube, rust monster, umber hulk).
+  The test fails if any seed matches.
+
+## Requirements
+- Model, migration, seed, and the blocklist test
+- Users can add custom suggestions later via the API (Task 3.3)
+
+Do not write any code until I approve the plan.
+```
+
+**Completion Criteria:**
+- [ ] name_suggestion table created and seeded
+- [ ] damage_source seeds reuse AbilityFlavor names without duplicating rows
+- [ ] Monster seeds are generic or public-domain folklore only
+- [ ] Blocklist test exists and passes
+- [ ] Unique constraint works for global and per-profile entries
+
+---
+
+## Phase 2: Calculation Layer
+
+---
+
+### Task 2.1 - Damage Source Math and Rule-System Hit Chance
+
+**Status:** [ ] Not started
+
+**Depends on:** Tasks 1.1, 1.2 complete
+
+**Prompt:**
+```
+Continuing the combat planner rework. Pure calculation modules, no database access.
+Read CLAUDE.md. Present a plan before writing any code.
+
+## Module 1: damage source math
+Location: backend/app/combat_planner/calculators/damage_sources.py
+(match the existing calculators directory convention if different)
+
+Functions:
+- source_average(dice_count, die_size, flat_modifier, average_override) -> float
+- format_dice_notation(dice_count, die_size, flat_modifier) -> str   e.g. "2d8+3", "1d4+4", "5", "3d6-1"
+- entry_subtotal(average, quantity) -> float
+- turn_total(entries) -> float  (entries are resolved averages and quantities)
+- breakdown_text(entries) -> str   e.g. "2 x Dagger (6.5) + Sneak Attack (10.5) = 23.5"
+
+## Module 2: rule system hit chance
+Add to AbstractRuleSystem (backend/app/rule_systems/base.py) three abstract methods:
+- compute_hit_chance(attack_bonus: int, defense: int) -> float
+- suggest_defense_for_hit_chance(attack_bonus: int, target_hit_chance: float) -> int
+- suggest_attack_bonus_for_hit_chance(defense: int, target_hit_chance: float) -> int
+
+Implement for DnD55eRuleSystem (d20):
+- compute_hit_chance = clamp((21 - (defense - attack_bonus)) / 20, 0.05, 0.95)
+- suggestions invert the formula, round to the nearest integer, then re-check the result
+  so the suggested value yields the closest achievable chance to the target.
+
+Dice and damage math stays out of the rule system. Hit chance belongs there because it is die-specific.
+
+## Tests (required)
+- source_average: 1d4+4 = 6.5, 2d8 = 9, 3d6-1 = 9.5, 0d6+5 = 5, override wins
+- format_dice_notation edge cases (zero modifier, negative modifier, zero dice)
+- turn_total and breakdown_text for Tom's turn: 2 x Dagger (6.5) + Sneak Attack (10.5) + Offhand (6.5) = 30.0
+- compute_hit_chance: +7 vs 15 = 0.65, +0 vs 30 = 0.05 (clamped), +20 vs 10 = 0.95 (clamped)
+- suggestions: bonus 6 targeting 55% -> defense 16; defense 15 targeting 60% -> bonus 6
+
+Do not write any code until I approve the plan.
+```
+
+**Completion Criteria:**
+- [ ] damage_sources.py with all five functions and tests
+- [ ] Three hit-chance methods added to the ABC and implemented for DnD55e
+- [ ] Clamping at 5% and 95% verified
+- [ ] Suggestion round-trips verified
+- [ ] No database access in either module
+
+---
+
+### Task 2.2 - Combat Budget Calculator and Shared Test Vectors
+
+**Status:** [ ] Not started
+
+**Depends on:** Task 2.1 complete
+
+**Prompt:**
+```
+Continuing the combat planner rework. The authoritative budget calculator, pure Python.
+Read CLAUDE.md and the Core Formulas section of docs/COMBAT_PLANNER_REWORK.md. Present a
+plan before writing any code.
+
+## Location
+backend/app/combat_planner/calculators/budget.py
+
+## Inputs (Pydantic)
+PartySnapshot: party_size, total_hp, lowest_hp, avg_ac, avg_attack_bonus (nullable),
+  party_nova, party_sustained
+BudgetSettings: nova_rounds, sustained_rounds, tpk_rounds, target_player_hit_pct,
+  target_monster_hit_pct, tolerance_pct
+AllocationEntry: entry_id, count, hp_each, hp_locked, damage_per_round_each
+  (from the Resolved Monster: Auto Turn or pinned turn total, with any damage_override applied)
+ModelAdjustments (all fields default to neutral, and the whole object may be omitted):
+  party_damage_multiplier = 1.0, monster_damage_multiplier = 1.0,
+  monster_hit_multiplier = 1.0, per_entry: dict of entry_id to {damage_multiplier = 1.0,
+  expected_uptime = 1.0}
+  compute_budget and compute_tally accept an optional ModelAdjustments and return both raw
+  (white-box) values and adjusted values. With neutral adjustments the two are identical.
+  The UI does not expose adjustments in this rework.
+
+## Functions
+- compute_budget(party, settings) -> hp_budget, damage_budget_per_round
+- compute_tally(party, settings, entries) -> BudgetTally containing:
+  allocated_hp, hp_pct_of_budget, hp_band, monster_damage_per_round,
+  damage_pct_of_budget, damage_band, rounds_to_tpk_current, rounds_to_clear_current,
+  weakest_pc_clock, per_entry (group_hp, hp_share_pct, group_damage, damage_per_hp)
+  Return None (not an error) for values that are undefined, such as rounds_to_tpk with zero damage.
+- share_to_hp_each(share_pct, count, hp_budget) -> int
+- hp_each_to_share(hp_each, count, hp_budget) -> float
+- distribute_remainder(entries, hp_budget, mode) -> updated hp_each values and residual
+  mode "proportional": split the unallocated remainder across unlocked entries in proportion
+  to current group HP (equal split if all are zero). mode "equal": split by group.
+  Use integer hp_each. Residual (leftover below one HP per monster) is returned, never hidden.
+  Locked entries never change. A negative remainder (over budget) shrinks unlocked entries
+  the same way, and never below 1 HP each.
+- rounds_to_clear(hp, nova_rounds, party_nova, party_sustained) -> float | None
+- expected_values_with_hit_chance(...) -> informational values for the explainer panel only:
+  monster damage per round multiplied by monster hit chance, and the matching TPK clock.
+
+Percent semantics: an entry's share is group HP (count x hp_each) divided by hp_budget.
+
+## Shared test vectors
+Create shared/test-vectors/combat_budget.json at the monorepo root (adjust location to the
+repo layout, and say where in the plan). Each vector has inputs and expected outputs.
+Include at least:
+- The campaign party (total HP 163, lowest 33, nova 106.5, sustained 48 or the current real
+  values from the seed data) with a Lethal preset
+- A boss plus 3 minions at a 50% boss share
+- An over-budget case, an under-budget case, and an on-target case
+- Zero damage monsters, zero sustained party damage
+- distribute_remainder with locked entries and with a residual
+- Neutral ModelAdjustments produce output identical to omitting them
+- A non-neutral adjustments vector (for example monster_damage_multiplier 0.5) that changes
+  only the adjusted values and never the raw values
+The Python tests load this file. Task 4.1 loads the same file for the TypeScript mirror.
+
+Do not write any code until I approve the plan.
+```
+
+**Completion Criteria:**
+- [ ] budget.py implements every listed function, pure, no database access
+- [ ] Undefined values return None, not exceptions
+- [ ] distribute_remainder honors locks, integers, and returns the residual
+- [ ] Neutral adjustments verified identical to no adjustments, raw values never altered
+- [ ] Vector file created with all listed cases
+- [ ] All Python tests pass against the vector file
+
+---
+
+### Task 2.3 - Quickstart Suggestion Engine
+
+**Status:** [ ] Not started
+
+**Depends on:** Task 2.2 complete
+
+**Prompt:**
+```
+Continuing the combat planner rework. The existing auto-generator becomes a quickstart
+that produces a draft starting point. Read CLAUDE.md. Inspect the existing orchestrator,
+calculators, and float_to_dice_notation helper. Reuse what fits. Present a plan before
+writing any code.
+
+## Location
+backend/app/combat_planner/calculators/quickstart.py
+
+## Function
+build_quickstart_draft(template, preset, party, slot_overrides, gm_settings) -> DraftPlannedCombat
+
+Not persisted. Returns a draft structure the client edits and then saves through the normal
+create endpoint.
+
+## Algorithm
+1. hp_budget and damage_budget from compute_budget (Task 2.2).
+2. Slot HP share: explicit hp_share_pct if set, else normalized (count x role hp multiplier).
+   Slot damage share: explicit damage_share_pct if set, else normalized (count x role damage multiplier).
+   Normalize so shares sum to 100.
+3. Per monster hp_each = round(hp_budget x hp_share / slot count). If gm_settings has
+   minion_one_hit_kill and the slot's role is a minion, hp_each = 1.
+4. Per monster damage per round = damage_budget x damage_share / slot count.
+   attacks = slot.attacks_per_round, else the role's default_attack_count.
+   Per-attack average = damage per round / attacks. Convert to dice with the existing
+   float_to_dice_notation. Create one damage source draft with that dice and quantity = attacks.
+   Name it from the existing flavor library (role plus creature match, then role-only,
+   then "Strike"). No legendary or lair actions are generated.
+5. AC suggestion = rule_system.suggest_defense_for_hit_chance(party.avg_attack_bonus, target_player_hit_pct).
+   Attack bonus suggestion = rule_system.suggest_attack_bonus_for_hit_chance(party.avg_ac, target_monster_hit_pct).
+   If party avg attack bonus is unknown, leave AC unset and flag it.
+6. Include per-slot suggestion deltas (dice rounding means the draft damage will not exactly
+   match the damage budget). Show the achieved total versus the budget.
+7. Warnings only (never changes values): any single source average above
+   one_shot_prevention_threshold x lowest_hp.
+
+## Retire auto-rebalance
+Do not delete the old orchestrator yet. Mark rebalance_encounter and any
+recalculate-on-change behavior as deprecated in code comments. Task 4.9 removes the UI paths.
+
+## Tests
+- Boss Fight template with a Lethal preset on the campaign party: shares sum to 100,
+  boss gets the largest HP share, total allocated HP within one HP per monster of the budget
+- Explicit shares override role-weight fallback
+- Minion one-hit-kill toggle sets hp_each = 1
+- Dice rounding delta reported correctly
+- One-shot warning triggers without altering values
+
+Do not write any code until I approve the plan.
+```
+
+**Completion Criteria:**
+- [ ] quickstart.py produces an unpersisted draft from template, preset, and party
+- [ ] Share fallback to role weights works and explicit shares override it
+- [ ] HP, damage sources, AC, and attack bonus suggestions all derive from the budget and rule system
+- [ ] Suggestion deltas reported
+- [ ] Old rebalance paths marked deprecated, not deleted
+- [ ] All tests pass
+
+---
+
+## Phase 3: API Layer
+
+---
+
+### Task 3.1 - Damage Source and Turn Endpoints
+
+**Status:** [ ] Not started
+
+**Depends on:** Tasks 1.2, 2.1 complete
+
+**Prompt:**
+```
+Continuing the combat planner rework. API for damage sources and the updated turns.
+Read CLAUDE.md. Inspect the existing combat_router and monster routers for patterns.
+Present a plan before writing any code.
+
+## Damage source endpoints (character-owned)
+GET    /api/v1/characters/{character_id}/combat/damage-sources
+POST   /api/v1/characters/{character_id}/combat/damage-sources
+PUT    /api/v1/characters/{character_id}/combat/damage-sources/{source_id}
+DELETE /api/v1/characters/{character_id}/combat/damage-sources/{source_id}
+POST   /api/v1/characters/{character_id}/combat/damage-sources/{source_id}/duplicate
+GET    /api/v1/characters/{character_id}/combat/damage-sources/{source_id}/usage
+
+## Damage source endpoints (monster-owned)
+Same set under /api/v1/monster-factory/monsters/{monster_id}/damage-sources
+
+Behavior:
+- Reads return average_damage and dice_notation.
+- usage lists every turn (and for monsters, every planned combat) that references the source.
+- DELETE returns 409 with the usage list when the source is in use. Accept
+  ?remove_from_turns=true to remove the entries and then delete.
+- duplicate creates "<name> (copy)" with a unique name.
+
+## Turn endpoints
+Update the existing character turn and line item endpoints so entries accept either:
+  { damage_source_id, quantity, is_bonus_action, notes, sort_order }
+  or a manual entry { name, average_damage, dice_notation, is_bonus_action, notes, sort_order }.
+Responses return resolved entry_name, entry_average, quantity, entry_subtotal, plus the
+turn's turn_total and breakdown_text.
+Add the same turn and entry endpoints for monsters under
+/api/v1/monster-factory/monsters/{monster_id}/turns (turn_type standard | variant).
+Keep the transactional is_primary enforcement.
+
+## Convert manual entries
+POST /api/v1/characters/{character_id}/combat/turns/convert-manual
+Finds manual entries with a parseable dice_notation (e.g. "5d10", "3d8+3"), creates a
+damage source for each (deduplicated by name per character), and relinks the entries
+with quantity 1. Entries that cannot be parsed are left alone and listed in the response.
+Return a summary: converted, skipped, created sources.
+
+## Requirements
+- Full Pydantic schemas, type hints, consistent error shape
+- Validate ownership on every nested route
+- Tests for in-use delete protection, duplicate naming, convert-manual, cross-owner rejection
+
+Do not write any code until I approve the plan.
+```
+
+**Completion Criteria:**
+- [ ] Character and monster damage source CRUD, duplicate, and usage endpoints work
+- [ ] In-use delete returns 409 with usage, remove_from_turns override works
+- [ ] Turn entries accept source-backed and manual forms and return resolved values
+- [ ] Monster turn endpoints implemented
+- [ ] convert-manual creates, dedupes, relinks, and reports skipped entries
+- [ ] Ownership validated on all nested routes
+- [ ] Tests pass
+
+---
+
+### Task 3.2 - Monster Library API
+
+**Status:** [ ] Not started
+
+**Depends on:** Tasks 1.4, 3.1 complete
+
+**Prompt:**
+```
+Continuing the combat planner rework. API for the monster library. Read CLAUDE.md.
+Match the wiki article and character API patterns, including image upload. Present a plan
+before writing any code.
+
+## Endpoints (under /api/v1/monster-factory/monsters)
+GET    /                 list, library only by default (include_local=true for combat-local), 
+                         search by name, filter by tag, pagination (20 default, 100 max)
+POST   /                 create (name, creature/role optional, hp, ac, attack_bonus, speed,
+                         ability scores, tags, notes, legendary and lair text)
+GET    /{id}             full detail: stats, damage sources, primary standard turn with
+                         breakdown, derived actions text (see below), image, external_id
+PUT    /{id}             update
+DELETE /{id}             blocked with 409 and a usage list if any planned combat references it
+POST   /{id}/duplicate   copy monster, its damage sources, and its turns (origin=fork,
+                         name "<name> (copy)")
+POST   /{id}/save-to-library   sets is_saved_template=true
+POST   /{id}/image       upload image using the wiki pattern
+
+## Derived actions text
+Add a pure function that builds the Actions section from damage sources and the primary
+standard turn, for the stat block view and the D&D Beyond export:
+- Each source: "Name. Melee/Ranged Attack: +X to hit, range. Hit: 7 (1d8+3) slashing damage."
+  Use the source's range_text and attack_bonus (monster attack_bonus as fallback).
+  Save-based sources use save_dc and save_ability.
+- Multiattack line built from the primary standard turn when total quantity > 1:
+  "The <name> makes 3 attacks: 2 Claw, 1 Bite."
+Do not use any publisher-specific phrasing beyond plain statement of attack and damage.
+
+## Requirements
+- Full Pydantic schemas, type hints, consistent error shape
+- Tests: list filters, delete protection, duplicate copies sources and turns, derived actions text for a multi-source monster
+
+Do not write any code until I approve the plan.
+```
+
+**Completion Criteria:**
+- [ ] Library CRUD, search, tag filter, pagination work
+- [ ] Delete blocked when referenced by a planned combat
+- [ ] Duplicate copies damage sources and turns
+- [ ] Image upload works like wiki images
+- [ ] Derived actions text and multiattack line generated correctly
+- [ ] external_id exposed on detail responses
+- [ ] Tests pass
+
+---
+
+### Task 3.3 - Planned Combat, Presets, Quickstart, and Name Suggestion Endpoints
+
+**Status:** [ ] Not started
+
+**Depends on:** Tasks 2.2, 2.3, 3.2 complete
+
+**Prompt:**
+```
+Continuing the combat planner rework. API for planned combats, presets, quickstart, and
+name suggestions. Extend the existing saved encounter routes where they exist rather than
+duplicating them. Read CLAUDE.md. Present a plan before writing any code.
+
+## Presets (GM profile)
+GET/POST/PUT/DELETE /api/v1/monster-factory/profiles/{profile_id}/presets
+Validate ranges (rounds greater than 0, hit pct 5 to 95).
+
+## Planned combats (extend existing encounter endpoints)
+GET    /api/v1/monster-factory/encounters            list: filters (name, status, campaign, preset), pagination
+POST   /api/v1/monster-factory/encounters            create blank or from a draft payload
+GET    /api/v1/monster-factory/encounters/{id}       full combat with resolved entries and the computed BudgetTally
+PUT    /api/v1/monster-factory/encounters/{id}       update name, notes, status, budget fields
+DELETE /api/v1/monster-factory/encounters/{id}
+POST   /api/v1/monster-factory/encounters/{id}/duplicate
+POST   /api/v1/monster-factory/encounters/{id}/refresh-party   re-snapshot party from the campaign
+POST   /api/v1/monster-factory/encounters/{id}/apply-preset    copies preset values into the combat (explicit action)
+POST   /api/v1/monster-factory/encounters/{id}/distribute-remainder   body: mode, returns updated entries and tally
+POST   /api/v1/monster-factory/encounters/{id}/save-as-template       creates a custom EncounterTemplate with explicit hp_share_pct, damage_share_pct, attacks_per_round, label per entry
+
+## Entries
+POST   /encounters/{id}/entries     add (monster_stat_block_id, count, overrides) or create a combat-local monster inline
+PUT    /encounters/{id}/entries/{entry_id}
+DELETE /encounters/{id}/entries/{entry_id}
+PUT    /encounters/{id}/entries/reorder
+Every entry write returns the updated BudgetTally.
+
+## Quickstart
+POST /api/v1/monster-factory/quickstart
+Body: template_id, preset_id or inline preset values, campaign_id (party loaded server side),
+optional slot name overrides, gm_profile_id.
+Returns a DraftPlannedCombat. Persists nothing.
+
+## Name suggestions
+GET    /api/v1/monster-factory/name-suggestions?kind=monster|damage_source&q=
+POST   /api/v1/monster-factory/name-suggestions    add a custom suggestion (per GM profile)
+DELETE /api/v1/monster-factory/name-suggestions/{id}   custom entries only
+
+## Requirements
+- Resolved entries apply the override rules from Task 1.3 via the shared resolve function
+- Tally is always computed server side by the Task 2.2 calculator
+- Never recompute or change stored hp_each, ac, or damage on any write the user did not request
+- Full Pydantic schemas, type hints, consistent error shape
+- Tests: tally returned on entry writes, distribute-remainder honors locks, save-as-template
+  round-trips into a quickstart that reproduces the same shares, refresh-party changes only the snapshot
+
+Do not write any code until I approve the plan.
+```
+
+**Completion Criteria:**
+- [ ] Preset CRUD with range validation
+- [ ] Planned combat CRUD, duplicate, refresh-party, apply-preset work
+- [ ] Entry writes return an up-to-date BudgetTally
+- [ ] distribute-remainder and save-as-template work and are tested
+- [ ] Quickstart returns an unpersisted draft
+- [ ] Name suggestion endpoints work, custom-only delete enforced
+- [ ] No endpoint silently changes user-entered values
+- [ ] Tests pass
+
+---
+
+## Phase 4: Frontend
+
+---
+
+### Task 4.1 - Types, Hooks, and TypeScript Budget Mirror
+
+**Status:** [ ] Not started
+
+**Depends on:** Task 3.3 complete
+
+**Prompt:**
+```
+Continuing the combat planner rework. Frontend foundation. Read CLAUDE.md. Inspect the
+existing useMonsterFactory and useCharacterCombat hooks and types. Present a plan before
+writing any code.
+
+## Types and hooks
+Add TypeScript interfaces and React Query v5 hooks for every endpoint from Tasks 3.1 to 3.3:
+damage sources (character and monster), turns and entries (resolved shape), convert-manual,
+monster library, planned combats and entries, presets, quickstart, name suggestions.
+Remove or mark deprecated the hooks for the old generate and rebalance flow.
+
+## TypeScript budget mirror
+Location: frontend/src/lib/combatBudget.ts (or the project's lib convention)
+Port the Task 2.2 functions: compute_budget, compute_tally, share_to_hp_each,
+hp_each_to_share, distribute_remainder, rounds_to_clear. Also port source_average and
+format_dice_notation from Task 2.1. Hit chance is NOT ported: call the API or add a small
+d20 helper clearly marked as the default rule system's formula, and note the choice in the plan.
+Load shared/test-vectors/combat_budget.json in Vitest and assert identical results to
+the Python vectors.
+
+## Requirements
+- TypeScript strict, no any
+- Vitest suite passes against the shared vectors
+- tsc --noEmit passes
+
+Do not write any code until I approve the plan.
+```
+
+**Completion Criteria:**
+- [ ] All new types and hooks added, old flow hooks removed or deprecated
+- [ ] combatBudget.ts implements the mirrored functions
+- [ ] Vitest runs the shared vector file and passes
+- [ ] tsc --noEmit passes
+
+---
+
+### Task 4.2 - Damage Source Modal and List
+
+**Status:** [ ] Not started
+
+**Depends on:** Task 4.1 complete
+
+**Prompt:**
+```
+Continuing the combat planner rework. Damage source UI on the character combat tab.
+Read CLAUDE.md. Inspect CombatStatsEditor and the existing tab structure. Present a plan
+before writing any code.
+
+## Damage Sources section (character combat tab)
+Add a "Damage Sources" tab or section before "Damage Turns".
+
+List:
+- One row per source: name, dice notation, average (gray), kind tag, attack bonus if set,
+  usage count (number of turns using it), actions: Edit, Duplicate, Delete.
+- Delete with a usage list: if in use, show which turns use it and offer
+  "Remove from those turns and delete".
+- "+ Add damage source" button opens the modal.
+
+## Modal (create and edit)
+Fields:
+- Name: combobox with suggestions from the damage_source name list, free text always allowed,
+  "Save as custom suggestion" checkbox
+- Kind: free text with datalist (weapon, spell, feature)
+- Dice count (number, 0 to 50), die size (select d4, d6, d8, d10, d12, d20, Custom with number input),
+  flat modifier (number, negative allowed)
+- Live preview: "2d8+3 = 12.0 average"
+- "More options" collapsed: damage type, range, attack bonus, save DC and ability, notes,
+  advanced average override (with helper text: "Use only for oddities. Prefer adding a second source.")
+- Save and Cancel
+
+## Requirements
+- React Hook Form, TypeScript strict
+- Accessible labels and error messages
+- Editing a source updates every turn total immediately (invalidate affected queries)
+- Mobile responsive
+
+Do not write any code until I approve the plan.
+```
+
+**Completion Criteria:**
+- [ ] Damage Sources list renders with usage counts and actions
+- [ ] Modal creates and edits with a live average preview
+- [ ] Name combobox offers suggestions and accepts free text
+- [ ] In-use delete flow works
+- [ ] Editing a source refreshes turn totals and the character's nova and sustained values
+- [ ] No TypeScript errors
+
+---
+
+### Task 4.3 - Turn Editor Uses Damage Sources
+
+**Status:** [ ] Not started
+
+**Depends on:** Task 4.2 complete
+
+**Prompt:**
+```
+Continuing the combat planner rework. Update the Damage Turns editor to build turns from
+damage sources, as a shared component usable for both characters and monsters.
+Read CLAUDE.md. Inspect the current TurnEditor. Present a plan before writing any code.
+
+## Changes
+- Replace "Add line item" with "Add damage source": a picker listing the owner's damage
+  sources (search, shows dice and average) plus a quantity stepper. Adding the same source
+  again increments quantity or adds another row (choose and say which in the plan).
+- Keep "Add custom entry" for manual entries (name, optional dice notation, typed average).
+- Each entry row: source name (link to edit the source), quantity stepper, per-hit average
+  (gray), subtotal, bonus action toggle, notes, drag handle, delete.
+- Turn footer shows the breakdown_text and total, e.g. "2 x Dagger (6.5) + Sneak Attack (10.5) = 23.5".
+- "Convert manual entries" button on the turn editor (calls convert-manual), with a result summary.
+- Make the editor generic over owner type. Characters get nova / sustained / variant. Monsters
+  get standard / variant, with a single "Primary round" emphasis for monsters.
+- Everything autosaves on blur or change, optimistic updates for reorder.
+
+## Requirements
+- TypeScript strict
+- The summary panel (primary nova and sustained totals) still works
+- Existing manual entries display and edit as before
+
+Do not write any code until I approve the plan.
+```
+
+**Completion Criteria:**
+- [ ] Add damage source picker with quantity works
+- [ ] Custom manual entries still supported
+- [ ] Breakdown text and totals update live
+- [ ] Convert manual entries button works and reports results
+- [ ] Same component works for monsters
+- [ ] Reorder, autosave, and primary handling still work
+- [ ] No TypeScript errors
+
+---
+
+### Task 4.4 - Monster Library Pages
+
+**Status:** [ ] Not started
+
+**Depends on:** Tasks 4.1, 4.3 complete
+
+**Prompt:**
+```
+Continuing the combat planner rework. Monster library UI, matching the look and navigation
+of the wiki and character pages. Read CLAUDE.md. Inspect those pages first. Present a plan
+before writing any code.
+
+## Routes
+- /monsters: library list
+- /monsters/{id}: detail (read view)
+- /monsters/{id}/edit and /monsters/new: editor
+
+## List
+Card grid with image, name, tags, HP, AC, and damage per round. Search box, tag filter,
+pagination. "New Monster" button. A toggle to include combat-local monsters.
+
+## Detail view
+Stat block layout (reuse MonsterStatBlockCard where practical) built from the monster's data:
+header, ability scores, resistances and immunities, derived Actions section with the
+multiattack line, legendary and lair text, notes, image, tags. Buttons: Edit, Duplicate,
+Save to Library (for local monsters).
+
+## Editor
+Sections: basics (name combobox with suggestions plus free text, tags), core stats (HP, AC,
+attack bonus, speed, ability scores), image upload, damage sources (the same list and modal
+as characters, owner = monster), standard round (the shared turn editor), legendary and lair
+text, notes. Live panel: "Damage per round: N" and, when a party is selected for context,
+hit chance versus average party AC.
+
+## Requirements
+- TypeScript strict
+- Mobile responsive, loading and error states
+- Navigation entry added next to the existing wiki and characters entries
+
+Do not write any code until I approve the plan.
+```
+
+**Completion Criteria:**
+- [ ] /monsters list, detail, and editor routes work
+- [ ] Navigation entry added consistent with other content types
+- [ ] Image upload works
+- [ ] Damage sources and turn editor embedded in the monster editor
+- [ ] Derived actions and multiattack line display correctly
+- [ ] Duplicate and Save to Library work
+- [ ] No TypeScript errors
+
+---
+
+### Task 4.5 - Planned Combat Builder: Budget Panel and Tally Strip
+
+**Status:** [ ] Not started
+
+**Depends on:** Tasks 4.1, 3.3 complete
+
+**Prompt:**
+```
+Continuing the combat planner rework. The planned combat builder, first half: party,
+budget, and the running tally. Read CLAUDE.md. Present a plan before writing any code.
+
+## Route and layout
+/planned-combats/{id} (and /planned-combats/new). This replaces the old three-step wizard
+as the main combat-building surface. Provide an area for entries (built in Task 4.6).
+
+## Party strip
+Shows the campaign's characters: name, HP, AC, nova, sustained (from the party summary),
+totals, and lowest HP. "Refresh party" button calls refresh-party. If any character is
+incomplete, show a neutral note with a link to their combat tab. Manual override of
+party values is allowed for combats without a campaign.
+
+## Budget panel
+- Preset selector (Easy, Medium, Hard, Lethal, plus custom presets). Selecting a preset
+  copies its values into the fields. Fields stay editable and show "(edited)" when they differ
+  from the selected preset.
+- Editable fields: nova rounds, sustained rounds, tpk rounds, target player hit %, target monster hit %.
+- Derived, always visible with the formula in small text:
+  HP budget = nova rounds x party nova + sustained rounds x party sustained
+  Damage budget per round = party total HP / TPK rounds
+
+## Sticky tally strip
+Always visible while scrolling. Four meters, each with value, budget, percent, band label
+(Under budget, On target, Over budget) and an icon plus color:
+1. HP allocated vs HP budget
+2. Monster damage per round vs damage budget
+3. Rounds to TPK (current) vs target
+4. Rounds to clear (current) vs planned total rounds (nova + sustained)
+A smaller informational line: "Weakest PC drops in about N rounds under focus fire".
+Neutral tone. Over budget is not an error.
+
+## Behavior
+- Live tally computed client side with the combatBudget.ts mirror
+- Debounced autosave of budget fields, server tally treated as canonical on response
+- If server and client tallies disagree, log a console warning in development
+
+Do not write any code until I approve the plan.
+```
+
+**Completion Criteria:**
+- [ ] Planned combat page route works
+- [ ] Party strip loads from the campaign and refreshes on demand
+- [ ] Preset selection copies values, fields stay editable, "(edited)" indicator works
+- [ ] HP budget and damage budget display with formulas
+- [ ] Sticky tally strip shows all four meters with band labels, icons, and color
+- [ ] Weakest PC informational line shown
+- [ ] Autosave works, server tally is canonical
+- [ ] No TypeScript errors
+
+---
+
+### Task 4.6 - Planned Combat Builder: Entries and Allocation
+
+**Status:** [ ] Not started
+
+**Depends on:** Task 4.5 complete
+
+**Prompt:**
+```
+Continuing the combat planner rework. The planned combat builder, second half: monster
+entries and HP allocation. Read CLAUDE.md. Present a plan before writing any code.
+
+## Entries table
+One row per entry:
+- Monster: combobox listing library monsters (with image thumbnail), plus free text that
+  creates a combat-local monster ("Create <name>" option opens a quick-create modal:
+  name, HP, damage sources with the shared damage source modal, AC)
+- Count
+- HP each (editable) and group HP (count x HP each)
+- Share of HP budget (editable percent). Editing the percent sets HP each to
+  round(share x HP budget / count). Display the rounding effect honestly.
+- Lock toggle (excluded from distribute remainder)
+- Damage per round (group), damage per HP ratio (informational)
+- Actions: open stat block, edit monster, duplicate as new monster (fork, for one-off
+  tweaks without changing the library), remove
+- Editing a monster from here shows a notice: "This edits the library monster. Use
+  'Duplicate as new monster' for changes that apply to this combat only."
+
+## Allocation tools
+- Stacked bar showing each entry's share of the HP budget (labels, not color only),
+  with an "Unallocated" or "Over budget" segment
+- "Distribute remainder" button with mode choice (proportional or equal). Shows the residual
+  after applying. Locked entries do not move.
+- "Reset entry to suggestion" only available when the combat came from a quickstart
+
+## Behavior
+- Entry edits update the tally strip immediately (client mirror) and autosave debounced
+- Per-combat overrides (hp_each, ac_override, attack_bonus_override, name_override) are
+  stored on the entry, never on the library monster
+- Notes field per entry
+
+Do not write any code until I approve the plan.
+```
+
+**Completion Criteria:**
+- [ ] Entries table supports library monsters and quick-created combat-local monsters
+- [ ] HP each, group HP, and percent share editing stay consistent
+- [ ] Lock and distribute remainder work, residual shown
+- [ ] Stacked allocation bar renders with labels and an unallocated or over segment
+- [ ] Duplicate as new monster forks without changing the library monster
+- [ ] Edit-monster notice shown
+- [ ] Tally strip updates live
+- [ ] No TypeScript errors
+
+---
+
+### Task 4.7 - Hit Chance Tools and Warnings
+
+**Status:** [ ] Not started
+
+**Depends on:** Task 4.6 complete
+
+**Prompt:**
+```
+Continuing the combat planner rework. Hit chance tools and non-blocking warnings.
+Read CLAUDE.md. Present a plan before writing any code.
+
+## Hit chance tools (per entry)
+- Monster AC cell: shows "Party hits about N% (target T%)". A "Suggest AC" button fills the
+  ac_override from the rule system using the party average attack bonus and target player hit %.
+- Monster attack bonus cell: shows "Hits average party AC about N% (target T%)". A "Suggest bonus"
+  button fills attack_bonus_override using party average AC and target monster hit %.
+- If party average attack bonus is unknown, show an input to enter it, with a note on how it
+  is derived (average of attack bonuses on sustained turn sources).
+- Hit chance values come from the API (rule system endpoint) or the clearly marked default
+  d20 helper chosen in Task 4.1. Do not duplicate rule logic in components.
+
+## Warnings (neutral, dismissible, never blocking)
+- Single-source damage above one_shot_prevention_threshold x lowest party HP
+- HP or damage over or under budget band (already in the tally, link to it)
+- A monster entry with no damage sources or an empty standard round
+- Party has incomplete characters
+
+Warning copy is plain and specific, e.g. "Claw averages 31 damage, which is 94% of Lado's 33 HP."
+
+Do not write any code until I approve the plan.
+```
+
+**Completion Criteria:**
+- [ ] AC and attack bonus cells show hit chance versus target
+- [ ] Suggest buttons fill overrides via the rule system
+- [ ] Missing party attack bonus has a clear input path
+- [ ] All four warning types render, dismissible, non-blocking
+- [ ] No rule math duplicated in components
+- [ ] No TypeScript errors
+
+---
+
+### Task 4.8 - Quickstart Wizard and Templates
+
+**Status:** [ ] Not started
+
+**Depends on:** Task 4.6 complete
+
+**Prompt:**
+```
+Continuing the combat planner rework. The quickstart wizard and template management.
+Read CLAUDE.md. Present a plan before writing any code.
+
+## Quickstart wizard (modal or page, entry point on the planned combat list and builder)
+Steps:
+1. Template: card grid of encounter templates (the eight seeded plus custom ones), each
+   showing composition and share summary
+2. Preset: Easy, Medium, Hard, Lethal, or a custom preset
+3. Party: loaded from the campaign (editable)
+4. Names (optional): each slot shows a name combobox (suggestions plus free text)
+5. Preview: shows the draft with suggestion deltas ("Budget 357 HP, draft allocates 351")
+   and the tally strip, then "Create planned combat"
+
+"Create planned combat" persists the draft through the normal create endpoint and opens
+the builder. The draft is only a starting point. State this in the wizard copy.
+
+## Template management
+- "Save as template" action in the builder (calls save-as-template), asking for a name
+- Template list with edit (label, count, hp share, damage share, attacks per round) and delete
+  for custom templates only
+- Share inputs show a running sum with a note when they do not total 100%
+
+## Requirements
+- TypeScript strict
+- The wizard never runs automatically. It runs only when the user starts it.
+- Created monsters from the quickstart are combat-local until saved to the library
+
+Do not write any code until I approve the plan.
+```
+
+**Completion Criteria:**
+- [ ] Wizard steps work end to end and create a planned combat
+- [ ] Preview shows suggestion deltas versus the budget
+- [ ] Save as template round-trips through the wizard
+- [ ] Template editor handles share sums
+- [ ] Quickstart monsters start combat-local
+- [ ] No TypeScript errors
+
+---
+
+### Task 4.9 - Retire the Old Wizard and Clean Up the GM Profile Editor
+
+**Status:** [ ] Not started
+
+**Depends on:** Tasks 4.5 to 4.8 complete and verified in use
+
+**Prompt:**
+```
+Continuing the combat planner rework. Retire the old auto-generate flow and simplify
+settings. Read CLAUDE.md. List every file you plan to touch. Present a plan before
+writing any code.
+
+## Remove
+- The old three-step EncounterWizard, its route, and its components that no longer have users
+- The generate and rebalance endpoints and the orchestrator's rebalance code, only after
+  confirming nothing else references them (list references in the plan). If something still
+  needs them, keep and note it.
+
+## GM profile editor
+These settings no longer drive anything and move into a collapsed "Legacy settings" group
+(do not drop the columns): threat_turns per tier, target_rounds per tier, action economy
+multipliers, monster and player hit rate per tier, damage_smoothing, hp_smoothing,
+boss_nova_multiplier.
+Keep visible: presets (new section), budget_tolerance_pct, one_shot_prevention_threshold,
+minion_one_hit_kill, warnings, show_math.
+Add a "Combat Presets" section that edits the combat_difficulty_preset rows.
+
+## Requirements
+- Navigation points to the Planned Combats list and quickstart wizard
+- tsc --noEmit and the Python test suite pass
+- No broken imports or dead routes
+
+Do not write any code until I approve the plan.
+```
+
+**Completion Criteria:**
+- [ ] Old wizard and unused components removed
+- [ ] Generate and rebalance removed or retained with a documented reason
+- [ ] Legacy settings group created, columns untouched
+- [ ] Presets editable from the GM profile editor
+- [ ] Navigation updated, no dead routes
+- [ ] All tests pass
+
+---
+
+## Phase 5: Integration
+
+---
+
+### Task 5.1 - Scenes and Storylines Load Planned Combats
+
+**Status:** [ ] Not started
+
+**Depends on:** Task 4.9 complete
+
+**Prompt:**
+```
+Continuing the combat planner rework. Planned combats load into scenes and storyline tools.
+Read CLAUDE.md and inspect how combat scenes, scene_enemies, and the storyline tools work
+today, including the existing "Attach Saved Encounter" and "Create with Monster Factory"
+features. Present a plan before writing any code.
+
+## Scene combat editor
+- Rename "Attach Saved Encounter" to "Attach Planned Combat". It lists planned combats
+  (search, filter) and loads the selected one.
+- Loading creates scene_enemies rows from the entries: name (name_override or monster name),
+  quantity (count), saved_encounter_monster_id set. This is a copy plus a link, not a live sync.
+- If the planned combat changes after attaching, show a "Planned combat changed since attached"
+  badge with a "Resync enemies" button. Never resync automatically.
+- "Create with Monster Factory" opens the Planned Combat builder in a large modal (replacing the old
+  wizard). The modal's primary button becomes "Save and add to scene".
+- Keep the existing Stat Block button per enemy row, now rendering the new stat block view (Task 5.2).
+
+## Storyline tools
+Find the storyline or story arc features that reference combat or scenes and add the same
+"Attach Planned Combat" picker where a combat can be referenced. If none exist for combats,
+report that in the plan and propose the smallest integration.
+
+## Requirements
+- TypeScript strict
+- No breaking changes to scenes without combats
+- Tests for load, resync badge, and the save-and-add flow
+
+Do not write any code until I approve the plan.
+```
+
+**Completion Criteria:**
+- [ ] Planned combats attach to combat scenes and populate enemies
+- [ ] Resync badge and manual resync work, no automatic changes
+- [ ] Builder modal and "Save and add to scene" work
+- [ ] Storyline integration implemented or the gap documented in the plan
+- [ ] Existing scenes unaffected
+- [ ] Tests pass
+
+---
+
+### Task 5.2 - Stat Block View and D&D Beyond Export From Derived Data
+
+**Status:** [ ] Not started
+
+**Depends on:** Tasks 3.2, 5.1 complete
+
+**Prompt:**
+```
+Continuing the combat planner rework. The stat block view and the D&D Beyond export
+must read from damage sources and the primary standard turn instead of legacy JSON.
+Read CLAUDE.md. Inspect MonsterStatBlockCard and the export code. Present a plan before
+writing any code.
+
+## Stat block view
+- Update MonsterStatBlockCard to render the Actions section from the derived actions text
+  (Task 3.2), including the multiattack line.
+- Apply per-combat overrides when the card is opened from a combat entry or scene enemy
+  (name_override, ac_override, attack_bonus_override, hp_each). Show a small "tuned for this combat"
+  indicator when overrides apply.
+- Keep inline renaming of monster and ability names from the earlier rework. Renaming an ability
+  edits the damage source name. Renaming a monster from a combat edits name_override.
+
+## D&D Beyond export
+- Generate the actions and special text from the same derived data.
+- Keep the rollable tag format: damage as [[/r XdY+Z]], saves as [[/save DC abbreviation]].
+- Export uses effective (override-resolved) values.
+
+## Tests
+- Derived actions text for a monster with 2 Claw and 1 Bite, including multiattack line
+- Overrides change displayed AC, HP, and attack bonus
+- Export output contains correct rollable tags and effective values
+
+Do not write any code until I approve the plan.
+```
+
+**Completion Criteria:**
+- [ ] Stat block reads derived actions and multiattack text
+- [ ] Overrides apply with an indicator
+- [ ] Inline rename edits the right record
+- [ ] D&D Beyond export uses derived, override-resolved data with rollable tags
+- [ ] Tests pass
+
+---
+
+### Task 5.3 - VTT Export
+
+**Status:** [ ] Not started
+
+**Depends on:** Task 5.2 complete
+
+**Prompt:**
+```
+Continuing the combat planner rework. Export a planned combat for the VTT. File first,
+designed so an API can serve the same payload later. Read CLAUDE.md. Present a plan
+before writing any code.
+
+## Payload (JSON, schema_version "dmtoolkit.planned_combat.v1")
+- combat: id, name, notes, difficulty preset name, budget summary (rounds, hp budget,
+  damage budget)
+- monsters (one per entry): entry_id, monster external_id, name (effective), count, hp_each,
+  ac, attack_bonus, damage_per_round, speed, tags, notes, image (filename, sha256, and
+  source url when available)
+- No party data and no private DM notes unless the user opts in
+
+## Delivery
+- GET /api/v1/monster-factory/encounters/{id}/export/vtt returns the JSON (this is the future API surface)
+- UI "Export for VTT" button downloads either the JSON alone or a .zip bundle containing
+  the JSON plus an images/ folder (offer both)
+- Document the schema in docs/VTT_EXPORT.md with an example file
+
+## Requirements
+- Stable identifiers: monster external_id, plus entry_id for per-combat instances
+- Tests: payload contains effective values, images referenced by hash, zip contains the listed files
+
+Do not write any code until I approve the plan.
+```
+
+**Completion Criteria:**
+- [ ] Export endpoint returns the v1 payload
+- [ ] UI offers JSON and zip bundle downloads
+- [ ] Images included in the zip with hashes in the JSON
+- [ ] No party data or private notes unless opted in
+- [ ] docs/VTT_EXPORT.md written with an example
+- [ ] Tests pass
+
+---
+
+## Phase 6: Optional Strategy Helper
+
+---
+
+### Task 6.1 - Threat Profile and Kill-Order Curve (Optional)
+
+**Status:** [ ] Not started
+
+**Depends on:** Task 4.6 complete
+
+**Prompt:**
+```
+Continuing the combat planner rework. Optional. Skip this task if I say so. Shows how
+target priority changes the damage the party takes, which supports the "kill the glass
+cannons first" kind of planning. Read CLAUDE.md. Present a plan before writing any code.
+
+## Calculator (pure, Python plus TypeScript mirror using the shared vectors)
+simulate_kill_order(entries, party_nova, party_sustained, nova_rounds, strategy) -> per-round list
+Treat each monster copy as its own target. Each round the party deals nova damage for the
+first nova_rounds, then sustained damage. Damage is applied to the current target and any excess
+carries to the next target in the same round (documented as optimistic).
+Strategies: highest damage per HP first, lowest HP first, highest HP first.
+Output per round: monsters remaining, HP remaining, monster damage output that round,
+cumulative damage dealt to the party.
+
+## UI
+A "Threat profile" panel on the builder:
+- Table of entries sorted by damage per HP, labeled "Kill these first"
+- Line chart comparing monster damage output per round for the three strategies (use the
+  project's existing chart library, or a simple SVG)
+- Plain-language caption: "Priority changes how much damage the party takes before the combat ends."
+- Clearly labeled as an approximation: all hits, average damage, no healing, no overkill waste
+
+Do not write any code until I approve the plan.
+```
+
+**Completion Criteria:**
+- [ ] Simulation function implemented with Python and TypeScript parity
+- [ ] Panel shows sorted threat table and strategy comparison chart
+- [ ] Approximation caveats shown in the UI
+- [ ] Tests pass
+
+---
+
+## Phase 7: Teaching Layer
+
+These tasks make the tool explain itself, so it works as demonstration material.
+
+---
+
+### Task 7.1 - Explainer Panel, Glossary Tooltips, and Clean Summary View
+
+**Status:** [ ] Not started
+
+**Depends on:** Task 4.7 complete
+
+**Prompt:**
+```
+Continuing the combat planner rework. Make the planner easy to explain on screen.
+Read CLAUDE.md. Present a plan before writing any code.
+
+## "Show the math" panel
+A toggle (and the existing show_math setting as its default) that renders a step-by-step
+panel using the combat's live numbers, in plain language:
+  "HP budget: 2 nova rounds x 106.5 + 3 sustained rounds x 48 = 357"
+  "Damage budget: party HP 163 / 3 rounds to TPK = 54.3 per round"
+  "Monster damage now: 3 x 12.5 + 1 x 18 = 55.5 per round"
+  "Rounds to TPK now: 163 / 55.5 = 2.9"
+Also include the informational hit-chance-adjusted line: expected damage per round
+(monster damage x monster hit chance) and the matching TPK clock, labeled
+"if the numbers all hit versus expected with hit chance". Keep the main tally all-hit.
+
+## Glossary tooltips
+Tooltips on every budget term (nova round, sustained round, TPK rounds, HP budget, damage
+budget, allocation, damage source, turn, preset), using the Glossary wording.
+
+## Clean summary view
+/planned-combats/{id}/summary?clean=1: read-only, no navigation chrome, light and dark
+themes, built for screenshots and screen recording. Shows the party strip, the four meters
+(or three bars), the allocation bar, and the entries table.
+
+## Requirements
+- TypeScript strict
+- Contrast and focus states accessible
+- Nothing in the panel hardcodes rule-specific wording beyond "hit chance"
+
+Do not write any code until I approve the plan.
+```
+
+**Completion Criteria:**
+- [ ] Show the math panel renders live, formatted steps with real numbers
+- [ ] Hit-chance-adjusted informational line present and labeled
+- [ ] Glossary tooltips on all listed terms
+- [ ] Clean summary view works in light and dark themes
+- [ ] No TypeScript errors
+
+---
+
+### Task 7.2 - Demo Campaign Seed
+
+**Status:** [ ] Not started
+
+**Depends on:** Task 7.1 complete
+
+**Prompt:**
+```
+Continuing the combat planner rework. A generic demo campaign so demonstrations never
+show real players. Read CLAUDE.md. Present a plan before writing any code.
+
+## Script
+backend/app/seeds/demo_campaign.py, run with: python -m app.seeds.demo_campaign
+Idempotent. Creates:
+- A campaign named "Demo Campaign"
+- Four characters named by role, not class: "Vanguard", "Striker", "Support", "Caster",
+  with level, HP, AC, and generic ability scores
+- Damage sources per character (generic names: Sword Strike, Offhand Strike, Precision Bonus,
+  Bolt, Burst) with nova and sustained turns that total plausible values
+- Three library monsters (a brute, a pack hunter, a boss) with damage sources and standard turns
+- One planned combat on the Lethal preset using those monsters
+No publisher terms, class names, spell names, or stat blocks anywhere in the seed.
+
+## Requirements
+- Logs what it created or skipped
+- A flag to remove the demo data cleanly
+
+Do not write any code until I approve the plan.
+```
+
+**Completion Criteria:**
+- [ ] Seed script runs and is idempotent
+- [ ] Demo party, monsters, and planned combat appear and compute sensible tallies
+- [ ] No publisher terms in any seeded text
+- [ ] Removal flag works
+
+---
+
+## Phase 8: Documentation
+
+---
+
+### Task 8.1 - Update CLAUDE.md
+
+**Status:** [ ] Not started
+
+**Depends on:** All previous tasks complete (Task 6.1 only if it was run)
+
+**Prompt:**
+```
+All combat planner rework tasks are complete. Update CLAUDE.md. Read the current file and
+present a plan before changing it.
+
+Add a section "## Combat Planner" documenting:
+1. The glossary (damage source, turn, round, budget terms, planned combat, quickstart template, preset)
+2. The core formulas and where the Python and TypeScript implementations live, and the
+   shared test vector file both must pass
+3. The ground rules (no silent recalculation, budgets are guides, single-target only,
+   no publisher content, keep table names)
+4. Table map: damage_source, character_combat_turn (and its monster generalization),
+   saved_encounters as Planned Combat, saved_encounter_monster overrides,
+   combat_difficulty_preset, name_suggestion
+5. Deprecated items: legacy actions JSON, legacy GM profile settings, removed generate and rebalance flow
+6. Deferred work: area and multi-target damage, accuracy factors, healing in the TPK clock,
+   per-character focus fire, VTT live API, monster tags with effects, tactical (play-aware)
+   balance modes
+7. The extension points that exist for deferred work: resolve_monster layers (empty tag layer),
+   balance_mode and model_adjustments on planned combats, baseline_ac, normalized tag slugs,
+   usage_type on damage sources, and the "Designed-For Future Work" section of
+   docs/COMBAT_PLANNER_REWORK.md
+
+Update "## Build Files" to add:
+  Combat planner rework: @docs/COMBAT_PLANNER_REWORK.md. All tasks complete.
+
+Do not change any other part of CLAUDE.md.
+
+Do not write any code until I approve the plan.
+```
+
+**Completion Criteria:**
+- [ ] Combat Planner section added with all seven items
+- [ ] Build Files section updated
+- [ ] No other CLAUDE.md content changed
+
+---
+
+## Task Summary
+
+| Task | Description | Phase |
+|---|---|---|
+| 1.1 | damage_source table | Data model |
+| 1.2 | Turn entries reference sources, monsters get turns | Data model |
+| 1.3 | Budget fields, presets, template shares | Data model |
+| 1.4 | Monster library fields, legacy action migration | Data model |
+| 1.5 | Name suggestions | Data model |
+| 2.1 | Damage source math, rule-system hit chance | Calculation |
+| 2.2 | Budget calculator, shared test vectors | Calculation |
+| 2.3 | Quickstart suggestion engine | Calculation |
+| 3.1 | Damage source and turn endpoints | API |
+| 3.2 | Monster library API | API |
+| 3.3 | Planned combat, presets, quickstart, suggestions API | API |
+| 4.1 | Types, hooks, TypeScript budget mirror | Frontend |
+| 4.2 | Damage source modal and list | Frontend |
+| 4.3 | Turn editor uses damage sources | Frontend |
+| 4.4 | Monster library pages | Frontend |
+| 4.5 | Builder: budget panel and tally strip | Frontend |
+| 4.6 | Builder: entries and allocation | Frontend |
+| 4.7 | Hit chance tools and warnings | Frontend |
+| 4.8 | Quickstart wizard and templates | Frontend |
+| 4.9 | Retire old wizard, clean up GM profile editor | Frontend |
+| 5.1 | Scenes and storylines load planned combats | Integration |
+| 5.2 | Stat block view and D&D Beyond export from derived data | Integration |
+| 5.3 | VTT export | Integration |
+| 6.1 | Threat profile and kill-order curve (optional) | Strategy |
+| 7.1 | Explainer panel, glossary tooltips, clean summary view | Teaching |
+| 7.2 | Demo campaign seed | Teaching |
+| 8.1 | CLAUDE.md update | Docs |

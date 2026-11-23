@@ -284,6 +284,9 @@ class Character(Base):
     combat_turns: Mapped[list["CharacterCombatTurn"]] = relationship(
         "CharacterCombatTurn", back_populates="character", cascade="all, delete-orphan"
     )
+    damage_sources: Mapped[list["DamageSource"]] = relationship(
+        "DamageSource", back_populates="character", cascade="all, delete-orphan"
+    )
 
 
 class WikiArticle(Base):
@@ -859,6 +862,9 @@ class MonsterStatBlock(Base):
     encounter_uses: Mapped[list["SavedEncounterMonster"]] = relationship(
         "SavedEncounterMonster", back_populates="monster_stat_block"
     )
+    damage_sources: Mapped[list["DamageSource"]] = relationship(
+        "DamageSource", back_populates="monster_stat_block", cascade="all, delete-orphan"
+    )
 
 
 class SavedEncounter(Base):
@@ -1127,3 +1133,79 @@ class CharacterCombatTurnLineItem(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 
     turn: Mapped["CharacterCombatTurn"] = relationship("CharacterCombatTurn", back_populates="line_items")
+
+
+class DamageSource(Base):
+    """A reusable damage record owned by exactly one character or one monster.
+
+    average_damage and dice_notation are intentionally not columns — they are
+    derived from the dice fields (or average_override) at read time. Task 2.1
+    of the combat planner rework formalizes this math as pure, tested
+    functions in app/monster_factory/calculators/; this property should be
+    refactored to delegate to that module once it exists, rather than
+    duplicate the formula.
+    """
+
+    __tablename__ = "damage_sources"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    character_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("characters.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    monster_stat_block_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("monster_stat_blocks.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    kind: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    usage_type: Mapped[str] = mapped_column(String(20), nullable=False, default="at_will")
+    damage_dice_count: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    damage_die_size: Mapped[int] = mapped_column(Integer, nullable=False, default=6)
+    flat_modifier: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    average_override: Mapped[float | None] = mapped_column(Float, nullable=True)
+    damage_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    range_text: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    attack_bonus: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    save_dc: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    save_ability: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        CheckConstraint(
+            "usage_type IN ('at_will', 'recharge', 'limited', 'reaction', 'legendary', 'lair')",
+            name="ck_damage_source_usage_type",
+        ),
+        CheckConstraint("damage_dice_count >= 0", name="ck_damage_source_dice_count"),
+        CheckConstraint("damage_die_size BETWEEN 1 AND 100", name="ck_damage_source_die_size"),
+        CheckConstraint(
+            "(character_id IS NOT NULL AND monster_stat_block_id IS NULL) OR "
+            "(character_id IS NULL AND monster_stat_block_id IS NOT NULL)",
+            name="ck_damage_source_one_owner",
+        ),
+        UniqueConstraint("character_id", "name", name="uq_damage_source_character_name"),
+        UniqueConstraint("monster_stat_block_id", "name", name="uq_damage_source_monster_name"),
+    )
+
+    character: Mapped["Character | None"] = relationship("Character", back_populates="damage_sources")
+    monster_stat_block: Mapped["MonsterStatBlock | None"] = relationship(
+        "MonsterStatBlock", back_populates="damage_sources"
+    )
+
+    @property
+    def average_damage(self) -> float:
+        if self.average_override is not None:
+            return self.average_override
+        return self.damage_dice_count * (self.damage_die_size + 1) / 2 + self.flat_modifier
+
+    @property
+    def dice_notation(self) -> str:
+        if self.damage_dice_count <= 0:
+            return str(self.flat_modifier)
+        base = f"{self.damage_dice_count}d{self.damage_die_size}"
+        if self.flat_modifier > 0:
+            return f"{base}+{self.flat_modifier}"
+        if self.flat_modifier < 0:
+            return f"{base}{self.flat_modifier}"
+        return base
