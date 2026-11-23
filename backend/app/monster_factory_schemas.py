@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field
@@ -108,10 +109,31 @@ class WarningSettingsIn(BaseModel):
     warn_action_economy_imbalance: bool = True
     warn_round_duration_deviation: bool = True
     show_math: bool = False
+    budget_tolerance_pct: int = Field(10, ge=0)
 
 
 class WarningSettingsOut(WarningSettingsIn):
     model_config = ConfigDict(from_attributes=True)
+
+
+# ── Combat Difficulty Preset ──────────────────────────────────────────────────
+
+class CombatDifficultyPresetIn(BaseModel):
+    name: str
+    sort_order: int = 0
+    nova_rounds: Decimal = Field(gt=0)
+    sustained_rounds: Decimal = Field(gt=0)
+    tpk_rounds: Decimal = Field(gt=0)
+    target_player_hit_pct: int = Field(ge=5, le=95)
+    target_monster_hit_pct: int = Field(ge=5, le=95)
+
+
+class CombatDifficultyPresetOut(CombatDifficultyPresetIn):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    gm_profile_id: str
+    created_at: datetime
+    updated_at: datetime
 
 
 # ── GM Profile ────────────────────────────────────────────────────────────────
@@ -154,6 +176,7 @@ class GMProfileOut(BaseModel):
     saving_throw: SavingThrowSettingsOut
     minion: MinionSettingsOut
     warnings: WarningSettingsOut
+    difficulty_presets: list[CombatDifficultyPresetOut] = []
 
 
 # ── Presets ───────────────────────────────────────────────────────────────────
@@ -217,6 +240,10 @@ class EncounterTemplateSlotOut(BaseModel):
     default_count: int
     is_required: bool
     sort_order: int
+    label: str | None
+    hp_share_pct: int | None
+    damage_share_pct: int | None
+    attacks_per_round: int | None
 
 
 class EncounterTemplateOut(BaseModel):
@@ -288,6 +315,13 @@ class SavedEncounterMonsterOut(BaseModel):
     count: int
     sort_order: int
     monster_stat_block: MonsterStatBlockOut
+    hp_each: int | None
+    ac_override: int | None
+    attack_bonus_override: int | None
+    name_override: str | None
+    damage_override: float | None
+    hp_locked: bool
+    notes: str | None
 
 
 class SavedEncounterSummaryOut(BaseModel):
@@ -312,9 +346,22 @@ class SavedEncounterOut(BaseModel):
     party_total_hp: float
     party_nova_damage: float
     party_sustained_damage: float
+    party_avg_attack_bonus: float | None
     expected_rounds: float
     expected_rounds_min: float
     expected_rounds_max: float
+    preset_id: str | None
+    campaign_id: str | None
+    nova_rounds: Decimal
+    sustained_rounds: Decimal
+    tpk_rounds: Decimal
+    target_player_hit_pct: int
+    target_monster_hit_pct: int
+    baseline_ac: int | None
+    balance_mode: str
+    model_adjustments: dict[str, Any] | None
+    notes: str | None
+    status: str
     created_at: datetime
     encounter_monsters: list[SavedEncounterMonsterOut]
 

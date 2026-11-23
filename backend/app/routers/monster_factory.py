@@ -9,6 +9,7 @@ from ..database import get_db
 from ..models import (
     AbilityFlavor,
     ActionEconomySettings,
+    CombatDifficultyPreset,
     CombatDurationSettings,
     CombatRoleArchetype,
     CreatureArchetype,
@@ -262,7 +263,25 @@ _PROFILE_LOAD_OPTIONS = [
     selectinload(GMProfile.saving_throw),
     selectinload(GMProfile.minion),
     selectinload(GMProfile.warnings),
+    selectinload(GMProfile.difficulty_presets),
 ]
+
+# name, sort_order, nova_rounds, sustained_rounds, tpk_rounds, player_hit_pct, monster_hit_pct
+_DEFAULT_DIFFICULTY_PRESETS = [
+    ("Easy", 0, "1.0", "1.0", "8.0", 65, 50),
+    ("Medium", 1, "1.0", "2.0", "6.0", 55, 60),
+    ("Hard", 2, "2.0", "2.0", "4.5", 50, 65),
+    ("Lethal", 3, "2.0", "3.0", "3.0", 45, 70),
+]
+
+
+def _attach_difficulty_presets(db: Session, profile_id: str) -> None:
+    for name, sort_order, nova, sustained, tpk, player_pct, monster_pct in _DEFAULT_DIFFICULTY_PRESETS:
+        db.add(CombatDifficultyPreset(
+            id=str(uuid.uuid4()), gm_profile_id=profile_id, name=name, sort_order=sort_order,
+            nova_rounds=nova, sustained_rounds=sustained, tpk_rounds=tpk,
+            target_player_hit_pct=player_pct, target_monster_hit_pct=monster_pct,
+        ))
 
 
 def _get_profile_or_404(db: Session, profile_id: str) -> GMProfile:
@@ -397,6 +416,7 @@ def _do_create_profile(db: Session, body: GMProfileCreate) -> GMProfile:
     profile = GMProfile(id=profile_id, name=body.name, is_default=body.is_default)
     db.add(profile)
     _attach_settings(db, profile_id, body)
+    _attach_difficulty_presets(db, profile_id)
     db.commit()
     return _get_profile_or_404(db, profile_id)
 

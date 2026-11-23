@@ -323,7 +323,7 @@ Do not write any code until I approve the plan.
 
 ### Task 1.3 - Combat Budget Fields, Presets, and Template Shares
 
-**Status:** [ ] Not started
+**Status:** [x] Complete
 
 **Depends on:** Task 1.2 complete
 
@@ -416,16 +416,16 @@ Do not write any code until I approve the plan.
 ```
 
 **Completion Criteria:**
-- [ ] combat_difficulty_preset table created and seeded for all existing GM profiles
-- [ ] New profiles receive the four default presets
-- [ ] saved_encounters has budget, hit-chance target, preset reference, notes, and status fields
-- [ ] saved_encounter_monster has all override and lock fields, including damage_override
-- [ ] saved_encounters has baseline_ac, balance_mode (default white_box), and model_adjustments (null)
-- [ ] resolve_monster exists with library, tag (no-op), and override layers, and has tests
-- [ ] encounter_template_slot has label, share, and attacks_per_round fields
-- [ ] budget_tolerance_pct added with default 10
-- [ ] No duplicated party snapshot columns
-- [ ] Migration runs cleanly up and down, existing planned combats load unchanged
+- [x] combat_difficulty_preset table created and seeded for all existing GM profiles
+- [x] New profiles receive the four default presets
+- [x] saved_encounters has budget, hit-chance target, preset reference, notes, and status fields
+- [x] saved_encounter_monster has all override and lock fields, including damage_override
+- [x] saved_encounters has baseline_ac, balance_mode (default white_box), and model_adjustments (null)
+- [x] resolve_monster exists with library, tag (no-op), and override layers, and has tests
+- [x] encounter_template_slot has label, share, and attacks_per_round fields
+- [x] budget_tolerance_pct added with default 10
+- [x] No duplicated party snapshot columns
+- [x] Migration runs cleanly up and down, existing planned combats load unchanged
 
 ---
 

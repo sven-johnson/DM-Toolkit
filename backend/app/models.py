@@ -1,5 +1,6 @@
 from datetime import date as DateType
 from datetime import datetime
+from decimal import Decimal
 
 from sqlalchemy import (
     Boolean,
@@ -11,6 +12,7 @@ from sqlalchemy import (
     ForeignKey,
     Integer,
     JSON,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -488,6 +490,12 @@ class GMProfile(Base):
     warnings: Mapped["WarningSettings"] = relationship(
         "WarningSettings", back_populates="profile", uselist=False, cascade="all, delete-orphan"
     )
+    difficulty_presets: Mapped[list["CombatDifficultyPreset"]] = relationship(
+        "CombatDifficultyPreset",
+        back_populates="profile",
+        cascade="all, delete-orphan",
+        order_by="CombatDifficultyPreset.sort_order",
+    )
 
 
 class LethalitySettings(Base):
@@ -662,10 +670,42 @@ class WarningSettings(Base):
     warn_action_economy_imbalance: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     warn_round_duration_deviation: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     show_math: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    budget_tolerance_pct: Mapped[int] = mapped_column(Integer, nullable=False, default=10)
 
-    __table_args__ = (UniqueConstraint("gm_profile_id"),)
+    __table_args__ = (
+        UniqueConstraint("gm_profile_id"),
+        CheckConstraint("budget_tolerance_pct >= 0", name="ck_warning_budget_tolerance_pct"),
+    )
 
     profile: Mapped["GMProfile"] = relationship("GMProfile", back_populates="warnings")
+
+
+class CombatDifficultyPreset(Base):
+    __tablename__ = "combat_difficulty_presets"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    gm_profile_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("gm_profiles.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(String(50), nullable=False)
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    nova_rounds: Mapped[Decimal] = mapped_column(Numeric(4, 1), nullable=False)
+    sustained_rounds: Mapped[Decimal] = mapped_column(Numeric(4, 1), nullable=False)
+    tpk_rounds: Mapped[Decimal] = mapped_column(Numeric(4, 1), nullable=False)
+    target_player_hit_pct: Mapped[int] = mapped_column(Integer, nullable=False)
+    target_monster_hit_pct: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        CheckConstraint("target_player_hit_pct BETWEEN 5 AND 95", name="ck_preset_target_player_hit_pct"),
+        CheckConstraint("target_monster_hit_pct BETWEEN 5 AND 95", name="ck_preset_target_monster_hit_pct"),
+        CheckConstraint("nova_rounds > 0", name="ck_preset_nova_rounds"),
+        CheckConstraint("sustained_rounds > 0", name="ck_preset_sustained_rounds"),
+        CheckConstraint("tpk_rounds > 0", name="ck_preset_tpk_rounds"),
+    )
+
+    profile: Mapped["GMProfile"] = relationship("GMProfile", back_populates="difficulty_presets")
 
 
 class CreatureArchetype(Base):
@@ -804,6 +844,23 @@ class EncounterTemplateSlot(Base):
     default_count: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     is_required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    label: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    hp_share_pct: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    damage_share_pct: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    attacks_per_round: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    __table_args__ = (
+        CheckConstraint(
+            "hp_share_pct IS NULL OR hp_share_pct BETWEEN 0 AND 100", name="ck_template_slot_hp_share_pct"
+        ),
+        CheckConstraint(
+            "damage_share_pct IS NULL OR damage_share_pct BETWEEN 0 AND 100",
+            name="ck_template_slot_damage_share_pct",
+        ),
+        CheckConstraint(
+            "attacks_per_round IS NULL OR attacks_per_round >= 1", name="ck_template_slot_attacks_per_round"
+        ),
+    )
 
     template: Mapped["EncounterTemplate"] = relationship("EncounterTemplate", back_populates="slots")
     combat_role: Mapped["CombatRoleArchetype"] = relationship("CombatRoleArchetype")
@@ -883,6 +940,12 @@ class SavedEncounter(Base):
     gm_profile_id: Mapped[str | None] = mapped_column(
         String(36), ForeignKey("gm_profiles.id", ondelete="SET NULL"), nullable=True
     )
+    preset_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("combat_difficulty_presets.id", ondelete="SET NULL"), nullable=True
+    )
+    campaign_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("campaigns.id", ondelete="SET NULL"), nullable=True
+    )
     difficulty: Mapped[str] = mapped_column(String(10), nullable=False)
     party_size: Mapped[int] = mapped_column(Integer, nullable=False)
     party_avg_level: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -892,9 +955,20 @@ class SavedEncounter(Base):
     party_avg_ac: Mapped[float] = mapped_column(Float, nullable=False)
     party_nova_damage: Mapped[float] = mapped_column(Float, nullable=False)
     party_sustained_damage: Mapped[float] = mapped_column(Float, nullable=False)
+    party_avg_attack_bonus: Mapped[float | None] = mapped_column(Float, nullable=True)
     expected_rounds: Mapped[float] = mapped_column(Float, nullable=False)
     expected_rounds_min: Mapped[float] = mapped_column(Float, nullable=False)
     expected_rounds_max: Mapped[float] = mapped_column(Float, nullable=False)
+    nova_rounds: Mapped[Decimal] = mapped_column(Numeric(4, 1), nullable=False, default=Decimal("1.0"))
+    sustained_rounds: Mapped[Decimal] = mapped_column(Numeric(4, 1), nullable=False, default=Decimal("2.0"))
+    tpk_rounds: Mapped[Decimal] = mapped_column(Numeric(4, 1), nullable=False, default=Decimal("6.0"))
+    target_player_hit_pct: Mapped[int] = mapped_column(Integer, nullable=False, default=55)
+    target_monster_hit_pct: Mapped[int] = mapped_column(Integer, nullable=False, default=60)
+    baseline_ac: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    balance_mode: Mapped[str] = mapped_column(String(30), nullable=False, default="white_box")
+    model_adjustments: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(10), nullable=False, default="draft")
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 
@@ -904,10 +978,19 @@ class SavedEncounter(Base):
             name="ck_saved_encounter_difficulty",
         ),
         CheckConstraint("party_size >= 1", name="ck_saved_encounter_party_size"),
+        CheckConstraint("target_player_hit_pct BETWEEN 5 AND 95", name="ck_saved_encounter_target_player_hit_pct"),
+        CheckConstraint("target_monster_hit_pct BETWEEN 5 AND 95", name="ck_saved_encounter_target_monster_hit_pct"),
+        CheckConstraint("balance_mode = 'white_box'", name="ck_saved_encounter_balance_mode"),
+        CheckConstraint("status IN ('draft', 'ready')", name="ck_saved_encounter_status"),
+        CheckConstraint("nova_rounds > 0", name="ck_saved_encounter_nova_rounds"),
+        CheckConstraint("sustained_rounds > 0", name="ck_saved_encounter_sustained_rounds"),
+        CheckConstraint("tpk_rounds > 0", name="ck_saved_encounter_tpk_rounds"),
     )
 
     encounter_template: Mapped["EncounterTemplate | None"] = relationship("EncounterTemplate")
     gm_profile: Mapped["GMProfile | None"] = relationship("GMProfile")
+    preset: Mapped["CombatDifficultyPreset | None"] = relationship("CombatDifficultyPreset")
+    campaign: Mapped["Campaign | None"] = relationship("Campaign")
     encounter_monsters: Mapped[list["SavedEncounterMonster"]] = relationship(
         "SavedEncounterMonster",
         back_populates="saved_encounter",
@@ -928,6 +1011,17 @@ class SavedEncounterMonster(Base):
     )
     count: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    hp_each: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    ac_override: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    attack_bonus_override: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    name_override: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    damage_override: Mapped[float | None] = mapped_column(Float, nullable=True)
+    hp_locked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    __table_args__ = (
+        CheckConstraint("hp_each IS NULL OR hp_each >= 1", name="ck_saved_encounter_monster_hp_each"),
+    )
 
     saved_encounter: Mapped["SavedEncounter"] = relationship("SavedEncounter", back_populates="encounter_monsters")
     monster_stat_block: Mapped["MonsterStatBlock"] = relationship("MonsterStatBlock", back_populates="encounter_uses")
