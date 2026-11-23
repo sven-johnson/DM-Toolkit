@@ -846,6 +846,7 @@ class MonsterStatBlock(Base):
     legendary_actions: Mapped[list | None] = mapped_column(JSON, nullable=True)
     lair_actions: Mapped[list | None] = mapped_column(JSON, nullable=True)
     is_saved_template: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    primary_turn_mode: Mapped[str] = mapped_column(String(10), nullable=False, default="auto")
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 
@@ -854,6 +855,7 @@ class MonsterStatBlock(Base):
         CheckConstraint("hp >= 1", name="ck_monster_hp"),
         CheckConstraint("ac >= 0", name="ck_monster_ac"),
         CheckConstraint("legendary_action_count >= 0", name="ck_monster_legendary_action_count"),
+        CheckConstraint("primary_turn_mode IN ('auto', 'manual')", name="ck_monster_primary_turn_mode"),
     )
 
     creature_archetype: Mapped["CreatureArchetype | None"] = relationship("CreatureArchetype")
@@ -864,6 +866,9 @@ class MonsterStatBlock(Base):
     )
     damage_sources: Mapped[list["DamageSource"]] = relationship(
         "DamageSource", back_populates="monster_stat_block", cascade="all, delete-orphan"
+    )
+    combat_turns: Mapped[list["CharacterCombatTurn"]] = relationship(
+        "CharacterCombatTurn", back_populates="monster_stat_block", cascade="all, delete-orphan"
     )
 
 
@@ -1090,24 +1095,49 @@ class CharacterSkill(Base):
 # ── Turn-based damage templates ───────────────────────────────────────────────
 
 class CharacterCombatTurn(Base):
+    """A creature's damage output for one round, built from line items.
+
+    Owned by exactly one character or one monster (Combat Planner rework
+    Task 1.2, Option A: generalized in place rather than a parallel monster
+    table, per the spec's "keep existing table names" rule). character_id
+    turns use turn_type nova|sustained|variant; monster_stat_block_id turns
+    use standard|variant — enforced by ck_combat_turn_type_matches_owner.
+    """
+
     __tablename__ = "character_combat_turns"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    character_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("characters.id", ondelete="CASCADE"), nullable=False
+    character_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("characters.id", ondelete="CASCADE"), nullable=True
+    )
+    monster_stat_block_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("monster_stat_blocks.id", ondelete="CASCADE"), nullable=True
     )
     name: Mapped[str] = mapped_column(String(100), nullable=False)
-    turn_type: Mapped[str] = mapped_column(
-        Enum("nova", "sustained", "variant", name="turn_type_enum"),
-        nullable=False,
-    )
+    turn_type: Mapped[str] = mapped_column(String(20), nullable=False)
     is_primary: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 
-    character: Mapped["Character"] = relationship("Character", back_populates="combat_turns")
+    __table_args__ = (
+        CheckConstraint(
+            "(character_id IS NOT NULL AND monster_stat_block_id IS NULL) OR "
+            "(character_id IS NULL AND monster_stat_block_id IS NOT NULL)",
+            name="ck_combat_turn_one_owner",
+        ),
+        CheckConstraint(
+            "(character_id IS NOT NULL AND turn_type IN ('nova', 'sustained', 'variant')) OR "
+            "(monster_stat_block_id IS NOT NULL AND turn_type IN ('standard', 'variant'))",
+            name="ck_combat_turn_type_matches_owner",
+        ),
+    )
+
+    character: Mapped["Character | None"] = relationship("Character", back_populates="combat_turns")
+    monster_stat_block: Mapped["MonsterStatBlock | None"] = relationship(
+        "MonsterStatBlock", back_populates="combat_turns"
+    )
     line_items: Mapped[list["CharacterCombatTurnLineItem"]] = relationship(
         "CharacterCombatTurnLineItem",
         back_populates="turn",
@@ -1117,22 +1147,60 @@ class CharacterCombatTurn(Base):
 
 
 class CharacterCombatTurnLineItem(Base):
+    """One entry in a turn: either source-backed (damage_source_id + quantity)
+    or a manual custom entry (name + average_damage, quantity always 1 in
+    practice but not restricted). entry_name/entry_average/entry_subtotal are
+    properties, not columns — resolved from the source when present, else
+    from this row's own name/average_damage.
+    """
+
     __tablename__ = "character_combat_turn_line_items"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     turn_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("character_combat_turns.id", ondelete="CASCADE"), nullable=False
     )
-    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    damage_source_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("damage_sources.id", ondelete="RESTRICT"), nullable=True
+    )
+    quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     dice_notation: Mapped[str | None] = mapped_column(String(30), nullable=True)
-    average_damage: Mapped[float] = mapped_column(Float, nullable=False)
+    average_damage: Mapped[float | None] = mapped_column(Float, nullable=True)
     is_bonus_action: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 
+    __table_args__ = (
+        CheckConstraint("quantity >= 1", name="ck_line_item_quantity"),
+        CheckConstraint(
+            "(damage_source_id IS NOT NULL) OR (name IS NOT NULL AND average_damage IS NOT NULL)",
+            name="ck_line_item_source_or_manual",
+        ),
+    )
+
     turn: Mapped["CharacterCombatTurn"] = relationship("CharacterCombatTurn", back_populates="line_items")
+    damage_source: Mapped["DamageSource | None"] = relationship("DamageSource")
+
+    @property
+    def entry_name(self) -> str:
+        if self.damage_source is not None:
+            return self.damage_source.name
+        assert self.name is not None  # guaranteed by ck_line_item_source_or_manual
+        return self.name
+
+    @property
+    def entry_average(self) -> float:
+        if self.damage_source is not None:
+            return self.damage_source.average_damage
+        assert self.average_damage is not None  # guaranteed by ck_line_item_source_or_manual
+        return self.average_damage
+
+    @property
+    def entry_subtotal(self) -> float:
+        return self.entry_average * self.quantity
 
 
 class DamageSource(Base):

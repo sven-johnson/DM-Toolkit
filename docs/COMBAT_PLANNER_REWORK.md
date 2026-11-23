@@ -224,7 +224,7 @@ Do not write any code until I approve the plan.
 
 ### Task 1.2 - Turn Entries Reference Damage Sources, Monsters Get Turns
 
-**Status:** [ ] Not started
+**Status:** [x] Complete
 
 **Depends on:** Task 1.1 complete
 
@@ -310,14 +310,14 @@ Do not write any code until I approve the plan.
 ```
 
 **Completion Criteria:**
-- [ ] Line items support damage_source_id and quantity with the CHECK constraint
-- [ ] Monsters can own turns via the generalized table (Option A)
-- [ ] Monster Auto Turn derives the highest at-will option, labeled Auto, pinnable to manual
-- [ ] Multiattack example yields 58.5 and non-at-will sources are never auto-summed
-- [ ] Turn totals use resolved averages; existing character nova/sustained unchanged
-- [ ] Cross-owner source references rejected
-- [ ] Migration reversible, existing data intact
-- [ ] All new and existing tests pass
+- [x] Line items support damage_source_id and quantity with the CHECK constraint
+- [x] Monsters can own turns via the generalized table (Option A)
+- [x] Monster Auto Turn derives the highest at-will option, labeled Auto, pinnable to manual
+- [x] Multiattack example yields 58.5 and non-at-will sources are never auto-summed
+- [x] Turn totals use resolved averages; existing character nova/sustained unchanged
+- [x] Cross-owner source references rejected
+- [x] Migration reversible, existing data intact
+- [x] All new and existing tests pass
 
 ---
 

@@ -18,6 +18,8 @@ from ...models import (
     CharacterCombatTurnLineItem,
     CharacterSkill as CharacterSkillORM,
     CharacterStat as CharacterStatORM,
+    DamageSource,
+    MonsterStatBlock,
 )
 from ...rule_system_helpers import get_campaign_rule_system
 from ...rule_systems.base import (
@@ -25,15 +27,23 @@ from ...rule_systems.base import (
     SkillProficiency,
 )
 from ...rule_systems.loader import get_rule_system
+from ..calculators.auto_turn import (
+    AutoTurnCandidate,
+    AutoTurnLineItemInput,
+    AutoTurnSourceInput,
+    AutoTurnTurnInput,
+    derive_auto_turn,
+)
 
 
 # ── Turn summary schemas ──────────────────────────────────────────────────────
 
 class TurnLineItemSummary(BaseModel):
     id: int
-    name: str
+    name: str              # resolved: source name when source-backed, else the row's own name
     dice_notation: str | None
-    average_damage: float
+    average_damage: float  # resolved: source average when source-backed, else the row's own average
+    quantity: int = 1
     is_bonus_action: bool
     notes: str | None
     sort_order: int
@@ -90,10 +100,15 @@ def _sum_primary_turn(
     turns: list[CharacterCombatTurn],
     turn_type: str,
 ) -> float:
-    """Return the sum of average_damage for the primary turn of the given type."""
+    """Return the sum of resolved entry subtotals for the primary turn of the given type.
+
+    Resolved means: source-backed entries use the damage source's average x
+    quantity; manual entries use their own stored average x quantity (quantity
+    defaults to 1, so this is unchanged for existing manual-entry data).
+    """
     for turn in turns:
         if turn.turn_type == turn_type and turn.is_primary:
-            return sum(item.average_damage for item in turn.line_items)
+            return sum(item.entry_subtotal for item in turn.line_items)
     return 0.0
 
 
@@ -124,16 +139,17 @@ def get_character_turns(
             line_items=[
                 TurnLineItemSummary(
                     id=li.id,
-                    name=li.name,
+                    name=li.entry_name,
                     dice_notation=li.dice_notation,
-                    average_damage=li.average_damage,
+                    average_damage=li.entry_average,
+                    quantity=li.quantity,
                     is_bonus_action=li.is_bonus_action,
                     notes=li.notes,
                     sort_order=li.sort_order,
                 )
                 for li in items
             ],
-            turn_total=sum(li.average_damage for li in items),
+            turn_total=sum(li.entry_subtotal for li in items),
         ))
     return result
 
@@ -275,3 +291,126 @@ def get_campaign_party_summary(
         has_complete_data=len(incomplete) == 0,
         incomplete_characters=incomplete,
     )
+
+
+# ── Primary-turn enforcement (generalized to either owner) ───────────────────
+
+def enforce_primary_turn(
+    db: DBSession,
+    *,
+    character_id: str | None,
+    monster_stat_block_id: str | None,
+    turn_type: str,
+    exclude_turn_id: int,
+) -> None:
+    """Unset is_primary on every other turn of the same owner and turn_type.
+
+    Generalizes combat.py's character-only _enforce_primary to either owner.
+    Exactly one of character_id/monster_stat_block_id must be given — same
+    one-owner rule as the table's CHECK constraint.
+    """
+    query = db.query(CharacterCombatTurn).filter(
+        CharacterCombatTurn.turn_type == turn_type,
+        CharacterCombatTurn.id != exclude_turn_id,
+    )
+    if character_id is not None:
+        query = query.filter(CharacterCombatTurn.character_id == character_id)
+    else:
+        query = query.filter(CharacterCombatTurn.monster_stat_block_id == monster_stat_block_id)
+    query.update({"is_primary": False}, synchronize_session=False)
+
+
+def validate_line_item_owner(turn: CharacterCombatTurn, damage_source: DamageSource) -> None:
+    """Raise if a damage source does not belong to the same owner as the turn."""
+    if turn.character_id is not None:
+        if damage_source.character_id != turn.character_id:
+            raise ValueError("Damage source does not belong to this turn's character")
+    else:
+        if damage_source.monster_stat_block_id != turn.monster_stat_block_id:
+            raise ValueError("Damage source does not belong to this turn's monster")
+
+
+# ── Monster Auto Turn resolution ──────────────────────────────────────────────
+
+class ResolvedMonsterTurn(BaseModel):
+    """The monster's effective primary turn for this round, however it was derived."""
+
+    mode: str  # "auto" | "manual"
+    name: str | None
+    total: float
+    turn_id: int | None = None
+    source_id: int | None = None
+
+
+def resolve_monster_primary_turn(monster_stat_block_id: str, db: DBSession) -> ResolvedMonsterTurn:
+    """Resolve a monster's primary turn.
+
+    Manual mode: whichever turn has is_primary=True (or none, if none is set).
+    Auto mode: recomputed fresh via derive_auto_turn from the monster's own
+    turns and at_will damage sources — never trusts a stored is_primary flag,
+    since auto mode is meant to track source/turn edits automatically.
+    """
+    monster = db.query(MonsterStatBlock).filter(MonsterStatBlock.id == monster_stat_block_id).first()
+    if monster is None:
+        raise ValueError(f"Monster not found: {monster_stat_block_id!r}")
+
+    turns = (
+        db.query(CharacterCombatTurn)
+        .options(selectinload(CharacterCombatTurn.line_items))
+        .filter(CharacterCombatTurn.monster_stat_block_id == monster_stat_block_id)
+        .all()
+    )
+
+    if monster.primary_turn_mode == "manual":
+        for turn in turns:
+            if turn.is_primary:
+                return ResolvedMonsterTurn(
+                    mode="manual",
+                    name=turn.name,
+                    total=sum(li.entry_subtotal for li in turn.line_items),
+                    turn_id=turn.id,
+                )
+        return ResolvedMonsterTurn(mode="manual", name=None, total=0.0)
+
+    sources = (
+        db.query(DamageSource)
+        .filter(DamageSource.monster_stat_block_id == monster_stat_block_id)
+        .all()
+    )
+
+    turn_inputs = [
+        AutoTurnTurnInput(
+            turn_id=t.id,
+            sort_order=t.sort_order,
+            line_items=[
+                AutoTurnLineItemInput(
+                    damage_source_id=li.damage_source_id,
+                    # Manual (non-source-backed) entries have no usage_type signal.
+                    # Default to excluded, not included — the spec's at-will rule is
+                    # entirely source-driven, and a hand-typed entry shouldn't silently
+                    # win the Auto Turn over genuine at-will sources.
+                    is_at_will=(li.damage_source.usage_type == "at_will") if li.damage_source else False,
+                    average=li.entry_average,
+                    quantity=li.quantity,
+                )
+                for li in t.line_items
+            ],
+        )
+        for t in turns
+    ]
+    standalone_inputs = [
+        AutoTurnSourceInput(source_id=s.id, sort_order=s.sort_order, average=s.average_damage)
+        for s in sources
+        if s.usage_type == "at_will"
+    ]
+
+    result: AutoTurnCandidate | None = derive_auto_turn(turn_inputs, standalone_inputs)
+    if result is None:
+        return ResolvedMonsterTurn(mode="auto", name=None, total=0.0)
+
+    if result.kind == "turn":
+        turn = next(t for t in turns if t.id == result.turn_id)
+        return ResolvedMonsterTurn(mode="auto", name=turn.name, total=result.total, turn_id=turn.id)
+
+    source = next(s for s in sources if s.id == result.source_id)
+    return ResolvedMonsterTurn(mode="auto", name=source.name, total=result.total, source_id=source.id)
