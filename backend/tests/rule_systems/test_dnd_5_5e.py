@@ -47,3 +47,31 @@ def test_get_rule_system_returns_correct_instance():
 def test_get_rule_system_unknown_raises():
     with pytest.raises(ValueError, match="Unknown rule system"):
         get_rule_system("unknown_system")
+
+
+# ── Test 5: compute_hit_chance ────────────────────────────────────────────────
+
+def test_compute_hit_chance_normal():
+    assert rs.compute_hit_chance(7, 15) == pytest.approx(0.65)
+
+
+def test_compute_hit_chance_clamps_low():
+    assert rs.compute_hit_chance(0, 30) == pytest.approx(0.05)
+
+
+def test_compute_hit_chance_clamps_high():
+    assert rs.compute_hit_chance(20, 10) == pytest.approx(0.95)
+
+
+# ── Test 6: suggestion round-trips ────────────────────────────────────────────
+
+def test_suggest_defense_for_hit_chance():
+    defense = rs.suggest_defense_for_hit_chance(attack_bonus=6, target_hit_chance=0.55)
+    assert defense == 16
+    assert rs.compute_hit_chance(6, defense) == pytest.approx(0.55)
+
+
+def test_suggest_attack_bonus_for_hit_chance():
+    bonus = rs.suggest_attack_bonus_for_hit_chance(defense=15, target_hit_chance=0.60)
+    assert bonus == 6
+    assert rs.compute_hit_chance(bonus, 15) == pytest.approx(0.60)

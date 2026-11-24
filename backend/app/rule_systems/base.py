@@ -137,6 +137,25 @@ class AbstractRuleSystem(ABC):
         ...
 
     @abstractmethod
+    def compute_hit_chance(self, attack_bonus: int, defense: int) -> float:
+        """Return the probability (0.0-1.0) that an attack roll hits.
+
+        Die-specific, so it belongs in the rule system rather than the
+        damage source calculators.
+        """
+        ...
+
+    @abstractmethod
+    def suggest_defense_for_hit_chance(self, attack_bonus: int, target_hit_chance: float) -> int:
+        """Return the defense value that yields the hit chance closest to the target."""
+        ...
+
+    @abstractmethod
+    def suggest_attack_bonus_for_hit_chance(self, defense: int, target_hit_chance: float) -> int:
+        """Return the attack bonus that yields the hit chance closest to the target."""
+        ...
+
+    @abstractmethod
     def build_character_combat_profile(
         self,
         character_id: str,

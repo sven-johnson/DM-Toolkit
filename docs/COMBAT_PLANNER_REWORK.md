@@ -550,7 +550,7 @@ Do not write any code until I approve the plan.
 
 ### Task 2.1 - Damage Source Math and Rule-System Hit Chance
 
-**Status:** [ ] Not started
+**Status:** [x] Complete
 
 **Depends on:** Tasks 1.1, 1.2 complete
 
@@ -594,11 +594,11 @@ Do not write any code until I approve the plan.
 ```
 
 **Completion Criteria:**
-- [ ] damage_sources.py with all five functions and tests
-- [ ] Three hit-chance methods added to the ABC and implemented for DnD55e
-- [ ] Clamping at 5% and 95% verified
-- [ ] Suggestion round-trips verified
-- [ ] No database access in either module
+- [x] damage_sources.py with all five functions and tests
+- [x] Three hit-chance methods added to the ABC and implemented for DnD55e
+- [x] Clamping at 5% and 95% verified
+- [x] Suggestion round-trips verified
+- [x] No database access in either module
 
 ---
 

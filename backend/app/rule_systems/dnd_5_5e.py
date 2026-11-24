@@ -100,6 +100,16 @@ class DnD55eRuleSystem(AbstractRuleSystem):
         if level <= 16: return 5
         return 6
 
+    def compute_hit_chance(self, attack_bonus: int, defense: int) -> float:
+        raw = (21 - (defense - attack_bonus)) / 20
+        return max(0.05, min(0.95, raw))
+
+    def suggest_defense_for_hit_chance(self, attack_bonus: int, target_hit_chance: float) -> int:
+        return round(21 + attack_bonus - 20 * target_hit_chance)
+
+    def suggest_attack_bonus_for_hit_chance(self, defense: int, target_hit_chance: float) -> int:
+        return round(20 * target_hit_chance - 21 + defense)
+
     def build_character_combat_profile(
         self,
         character_id: str,
