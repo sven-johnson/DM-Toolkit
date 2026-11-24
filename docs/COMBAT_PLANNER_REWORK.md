@@ -494,7 +494,7 @@ Do not write any code until I approve the plan.
 
 ### Task 1.5 - Name Suggestions
 
-**Status:** [ ] Not started
+**Status:** [x] Complete
 
 **Depends on:** Task 1.3 complete
 
@@ -536,11 +536,11 @@ Do not write any code until I approve the plan.
 ```
 
 **Completion Criteria:**
-- [ ] name_suggestion table created and seeded
-- [ ] damage_source seeds reuse AbilityFlavor names without duplicating rows
-- [ ] Monster seeds are generic or public-domain folklore only
-- [ ] Blocklist test exists and passes
-- [ ] Unique constraint works for global and per-profile entries
+- [x] name_suggestion table created and seeded
+- [x] damage_source seeds reuse AbilityFlavor names without duplicating rows
+- [x] Monster seeds are generic or public-domain folklore only
+- [x] Blocklist test exists and passes
+- [x] Unique constraint works for global and per-profile entries
 
 ---
 

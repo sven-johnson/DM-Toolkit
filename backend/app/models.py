@@ -11,6 +11,7 @@ from sqlalchemy import (
     Enum,
     Float,
     ForeignKey,
+    Index,
     Integer,
     JSON,
     Numeric,
@@ -18,6 +19,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -812,6 +814,40 @@ class AbilityFlavorCreatureMapping(Base):
     creature_archetype: Mapped["CreatureArchetype"] = relationship(
         "CreatureArchetype", back_populates="ability_flavor_mappings"
     )
+
+
+class NameSuggestion(Base):
+    """A suggested name for a monster or damage source (Combat Planner rework
+    Task 1.5). gm_profile_id NULL means a global default; set means a
+    per-profile custom entry added later via the API (Task 3.3).
+    """
+
+    __tablename__ = "name_suggestions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    tags: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    gm_profile_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("gm_profiles.id", ondelete="CASCADE"), nullable=True
+    )
+    is_custom: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+    __table_args__ = (
+        CheckConstraint("kind IN ('monster', 'damage_source')", name="ck_name_suggestion_kind"),
+        # A plain UNIQUE(kind, name, gm_profile_id) would not catch duplicate
+        # global (NULL) entries, since both MySQL and SQLite treat NULL as
+        # distinct from itself in unique indexes. COALESCE to '' so global
+        # entries are compared against each other too.
+        Index(
+            "uq_name_suggestion_kind_name_profile",
+            "kind", "name", text("COALESCE(gm_profile_id, '')"),
+            unique=True,
+        ),
+    )
+
+    profile: Mapped["GMProfile | None"] = relationship("GMProfile")
 
 
 class EncounterTemplate(Base):
