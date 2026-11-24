@@ -604,7 +604,7 @@ Do not write any code until I approve the plan.
 
 ### Task 2.2 - Combat Budget Calculator and Shared Test Vectors
 
-**Status:** [ ] Not started
+**Status:** [x] Complete
 
 **Depends on:** Task 2.1 complete
 
@@ -672,12 +672,12 @@ Do not write any code until I approve the plan.
 ```
 
 **Completion Criteria:**
-- [ ] budget.py implements every listed function, pure, no database access
-- [ ] Undefined values return None, not exceptions
-- [ ] distribute_remainder honors locks, integers, and returns the residual
-- [ ] Neutral adjustments verified identical to no adjustments, raw values never altered
-- [ ] Vector file created with all listed cases
-- [ ] All Python tests pass against the vector file
+- [x] budget.py implements every listed function, pure, no database access
+- [x] Undefined values return None, not exceptions
+- [x] distribute_remainder honors locks, integers, and returns the residual
+- [x] Neutral adjustments verified identical to no adjustments, raw values never altered
+- [x] Vector file created with all listed cases
+- [x] All Python tests pass against the vector file
 
 ---
 

@@ -1,0 +1,942 @@
+{
+  "lethal_preset": {
+    "nova_rounds": 2.0,
+    "sustained_rounds": 3.0,
+    "tpk_rounds": 3.0,
+    "target_player_hit_pct": 45,
+    "target_monster_hit_pct": 70,
+    "tolerance_pct": 10.0
+  },
+  "campaign_party": {
+    "party_size": 4,
+    "total_hp": 163.0,
+    "lowest_hp": 33.0,
+    "avg_ac": 15.0,
+    "avg_attack_bonus": 6.0,
+    "party_nova": 106.5,
+    "party_sustained": 48.0
+  },
+  "vectors": [
+    {
+      "name": "compute_budget_campaign_party_lethal",
+      "function": "compute_budget",
+      "args": {
+        "party": {
+          "party_size": 4,
+          "total_hp": 163.0,
+          "lowest_hp": 33.0,
+          "avg_ac": 15.0,
+          "avg_attack_bonus": 6.0,
+          "party_nova": 106.5,
+          "party_sustained": 48.0
+        },
+        "settings": {
+          "nova_rounds": 2.0,
+          "sustained_rounds": 3.0,
+          "tpk_rounds": 3.0,
+          "target_player_hit_pct": 45,
+          "target_monster_hit_pct": 70,
+          "tolerance_pct": 10.0
+        },
+        "adjustments": null
+      },
+      "expected": {
+        "raw": {
+          "hp_budget": 357.0,
+          "damage_budget_per_round": 54.333333333333336
+        },
+        "adjusted": {
+          "hp_budget": 357.0,
+          "damage_budget_per_round": 54.333333333333336
+        }
+      }
+    },
+    {
+      "name": "compute_budget_party_damage_multiplier",
+      "function": "compute_budget",
+      "args": {
+        "party": {
+          "party_size": 4,
+          "total_hp": 163.0,
+          "lowest_hp": 33.0,
+          "avg_ac": 15.0,
+          "avg_attack_bonus": 6.0,
+          "party_nova": 106.5,
+          "party_sustained": 48.0
+        },
+        "settings": {
+          "nova_rounds": 2.0,
+          "sustained_rounds": 3.0,
+          "tpk_rounds": 3.0,
+          "target_player_hit_pct": 45,
+          "target_monster_hit_pct": 70,
+          "tolerance_pct": 10.0
+        },
+        "adjustments": {
+          "party_damage_multiplier": 1.5,
+          "monster_damage_multiplier": 1.0,
+          "monster_hit_multiplier": 1.0,
+          "per_entry": {}
+        }
+      },
+      "expected": {
+        "raw": {
+          "hp_budget": 357.0,
+          "damage_budget_per_round": 54.333333333333336
+        },
+        "adjusted": {
+          "hp_budget": 535.5,
+          "damage_budget_per_round": 54.333333333333336
+        }
+      }
+    },
+    {
+      "name": "campaign_party_lethal_on_target",
+      "function": "compute_tally",
+      "args": {
+        "party": {
+          "party_size": 4,
+          "total_hp": 163.0,
+          "lowest_hp": 33.0,
+          "avg_ac": 15.0,
+          "avg_attack_bonus": 6.0,
+          "party_nova": 106.5,
+          "party_sustained": 48.0
+        },
+        "settings": {
+          "nova_rounds": 2.0,
+          "sustained_rounds": 3.0,
+          "tpk_rounds": 3.0,
+          "target_player_hit_pct": 45,
+          "target_monster_hit_pct": 70,
+          "tolerance_pct": 10.0
+        },
+        "entries": [
+          {
+            "entry_id": "boss",
+            "count": 1,
+            "hp_each": 357,
+            "hp_locked": false,
+            "damage_per_round_each": 54.333333333333336
+          }
+        ],
+        "adjustments": null
+      },
+      "expected": {
+        "raw": {
+          "allocated_hp": 357.0,
+          "hp_pct_of_budget": 100.0,
+          "hp_band": "on target",
+          "monster_damage_per_round": 54.333333333333336,
+          "damage_pct_of_budget": 100.0,
+          "damage_band": "on target",
+          "rounds_to_tpk_current": 3.0,
+          "rounds_to_clear_current": 5.0,
+          "weakest_pc_clock": 0.607361963190184,
+          "per_entry": {
+            "boss": {
+              "group_hp": 357.0,
+              "hp_share_pct": 100.0,
+              "group_damage": 54.333333333333336,
+              "damage_per_hp": 0.15219421101774044
+            }
+          }
+        },
+        "adjusted": {
+          "allocated_hp": 357.0,
+          "hp_pct_of_budget": 100.0,
+          "hp_band": "on target",
+          "monster_damage_per_round": 54.333333333333336,
+          "damage_pct_of_budget": 100.0,
+          "damage_band": "on target",
+          "rounds_to_tpk_current": 3.0,
+          "rounds_to_clear_current": 5.0,
+          "weakest_pc_clock": 0.607361963190184,
+          "per_entry": {
+            "boss": {
+              "group_hp": 357.0,
+              "hp_share_pct": 100.0,
+              "group_damage": 54.333333333333336,
+              "damage_per_hp": 0.15219421101774044
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "boss_plus_three_minions_50pct_share",
+      "function": "compute_tally",
+      "args": {
+        "party": {
+          "party_size": 4,
+          "total_hp": 163.0,
+          "lowest_hp": 33.0,
+          "avg_ac": 15.0,
+          "avg_attack_bonus": 6.0,
+          "party_nova": 106.5,
+          "party_sustained": 48.0
+        },
+        "settings": {
+          "nova_rounds": 2.0,
+          "sustained_rounds": 3.0,
+          "tpk_rounds": 3.0,
+          "target_player_hit_pct": 45,
+          "target_monster_hit_pct": 70,
+          "tolerance_pct": 10.0
+        },
+        "entries": [
+          {
+            "entry_id": "boss",
+            "count": 1,
+            "hp_each": 178,
+            "hp_locked": false,
+            "damage_per_round_each": 27.0
+          },
+          {
+            "entry_id": "minion",
+            "count": 3,
+            "hp_each": 60,
+            "hp_locked": false,
+            "damage_per_round_each": 9.0
+          }
+        ],
+        "adjustments": null
+      },
+      "expected": {
+        "raw": {
+          "allocated_hp": 358.0,
+          "hp_pct_of_budget": 100.28011204481793,
+          "hp_band": "on target",
+          "monster_damage_per_round": 54.0,
+          "damage_pct_of_budget": 99.38650306748465,
+          "damage_band": "on target",
+          "rounds_to_tpk_current": 3.0185185185185186,
+          "rounds_to_clear_current": 5.020833333333334,
+          "weakest_pc_clock": 0.6111111111111112,
+          "per_entry": {
+            "boss": {
+              "group_hp": 178.0,
+              "hp_share_pct": 49.85994397759104,
+              "group_damage": 27.0,
+              "damage_per_hp": 0.15168539325842698
+            },
+            "minion": {
+              "group_hp": 180.0,
+              "hp_share_pct": 50.42016806722689,
+              "group_damage": 27.0,
+              "damage_per_hp": 0.15
+            }
+          }
+        },
+        "adjusted": {
+          "allocated_hp": 358.0,
+          "hp_pct_of_budget": 100.28011204481793,
+          "hp_band": "on target",
+          "monster_damage_per_round": 54.0,
+          "damage_pct_of_budget": 99.38650306748465,
+          "damage_band": "on target",
+          "rounds_to_tpk_current": 3.0185185185185186,
+          "rounds_to_clear_current": 5.020833333333334,
+          "weakest_pc_clock": 0.6111111111111112,
+          "per_entry": {
+            "boss": {
+              "group_hp": 178.0,
+              "hp_share_pct": 49.85994397759104,
+              "group_damage": 27.0,
+              "damage_per_hp": 0.15168539325842698
+            },
+            "minion": {
+              "group_hp": 180.0,
+              "hp_share_pct": 50.42016806722689,
+              "group_damage": 27.0,
+              "damage_per_hp": 0.15
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "over_budget",
+      "function": "compute_tally",
+      "args": {
+        "party": {
+          "party_size": 4,
+          "total_hp": 163.0,
+          "lowest_hp": 33.0,
+          "avg_ac": 15.0,
+          "avg_attack_bonus": 6.0,
+          "party_nova": 106.5,
+          "party_sustained": 48.0
+        },
+        "settings": {
+          "nova_rounds": 2.0,
+          "sustained_rounds": 3.0,
+          "tpk_rounds": 3.0,
+          "target_player_hit_pct": 45,
+          "target_monster_hit_pct": 70,
+          "tolerance_pct": 10.0
+        },
+        "entries": [
+          {
+            "entry_id": "boss",
+            "count": 1,
+            "hp_each": 450,
+            "hp_locked": false,
+            "damage_per_round_each": 70.0
+          }
+        ],
+        "adjustments": null
+      },
+      "expected": {
+        "raw": {
+          "allocated_hp": 450.0,
+          "hp_pct_of_budget": 126.05042016806722,
+          "hp_band": "over",
+          "monster_damage_per_round": 70.0,
+          "damage_pct_of_budget": 128.83435582822085,
+          "damage_band": "over",
+          "rounds_to_tpk_current": 2.3285714285714287,
+          "rounds_to_clear_current": 6.9375,
+          "weakest_pc_clock": 0.4714285714285714,
+          "per_entry": {
+            "boss": {
+              "group_hp": 450.0,
+              "hp_share_pct": 126.05042016806722,
+              "group_damage": 70.0,
+              "damage_per_hp": 0.15555555555555556
+            }
+          }
+        },
+        "adjusted": {
+          "allocated_hp": 450.0,
+          "hp_pct_of_budget": 126.05042016806722,
+          "hp_band": "over",
+          "monster_damage_per_round": 70.0,
+          "damage_pct_of_budget": 128.83435582822085,
+          "damage_band": "over",
+          "rounds_to_tpk_current": 2.3285714285714287,
+          "rounds_to_clear_current": 6.9375,
+          "weakest_pc_clock": 0.4714285714285714,
+          "per_entry": {
+            "boss": {
+              "group_hp": 450.0,
+              "hp_share_pct": 126.05042016806722,
+              "group_damage": 70.0,
+              "damage_per_hp": 0.15555555555555556
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "under_budget",
+      "function": "compute_tally",
+      "args": {
+        "party": {
+          "party_size": 4,
+          "total_hp": 163.0,
+          "lowest_hp": 33.0,
+          "avg_ac": 15.0,
+          "avg_attack_bonus": 6.0,
+          "party_nova": 106.5,
+          "party_sustained": 48.0
+        },
+        "settings": {
+          "nova_rounds": 2.0,
+          "sustained_rounds": 3.0,
+          "tpk_rounds": 3.0,
+          "target_player_hit_pct": 45,
+          "target_monster_hit_pct": 70,
+          "tolerance_pct": 10.0
+        },
+        "entries": [
+          {
+            "entry_id": "boss",
+            "count": 1,
+            "hp_each": 250,
+            "hp_locked": false,
+            "damage_per_round_each": 30.0
+          }
+        ],
+        "adjustments": null
+      },
+      "expected": {
+        "raw": {
+          "allocated_hp": 250.0,
+          "hp_pct_of_budget": 70.02801120448179,
+          "hp_band": "under",
+          "monster_damage_per_round": 30.0,
+          "damage_pct_of_budget": 55.21472392638036,
+          "damage_band": "under",
+          "rounds_to_tpk_current": 5.433333333333334,
+          "rounds_to_clear_current": 2.7708333333333335,
+          "weakest_pc_clock": 1.1,
+          "per_entry": {
+            "boss": {
+              "group_hp": 250.0,
+              "hp_share_pct": 70.02801120448179,
+              "group_damage": 30.0,
+              "damage_per_hp": 0.12
+            }
+          }
+        },
+        "adjusted": {
+          "allocated_hp": 250.0,
+          "hp_pct_of_budget": 70.02801120448179,
+          "hp_band": "under",
+          "monster_damage_per_round": 30.0,
+          "damage_pct_of_budget": 55.21472392638036,
+          "damage_band": "under",
+          "rounds_to_tpk_current": 5.433333333333334,
+          "rounds_to_clear_current": 2.7708333333333335,
+          "weakest_pc_clock": 1.1,
+          "per_entry": {
+            "boss": {
+              "group_hp": 250.0,
+              "hp_share_pct": 70.02801120448179,
+              "group_damage": 30.0,
+              "damage_per_hp": 0.12
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "zero_damage_monsters",
+      "function": "compute_tally",
+      "args": {
+        "party": {
+          "party_size": 4,
+          "total_hp": 163.0,
+          "lowest_hp": 33.0,
+          "avg_ac": 15.0,
+          "avg_attack_bonus": 6.0,
+          "party_nova": 106.5,
+          "party_sustained": 48.0
+        },
+        "settings": {
+          "nova_rounds": 2.0,
+          "sustained_rounds": 3.0,
+          "tpk_rounds": 3.0,
+          "target_player_hit_pct": 45,
+          "target_monster_hit_pct": 70,
+          "tolerance_pct": 10.0
+        },
+        "entries": [
+          {
+            "entry_id": "boss",
+            "count": 1,
+            "hp_each": 357,
+            "hp_locked": false,
+            "damage_per_round_each": 0.0
+          }
+        ],
+        "adjustments": null
+      },
+      "expected": {
+        "raw": {
+          "allocated_hp": 357.0,
+          "hp_pct_of_budget": 100.0,
+          "hp_band": "on target",
+          "monster_damage_per_round": 0.0,
+          "damage_pct_of_budget": 0.0,
+          "damage_band": "under",
+          "rounds_to_tpk_current": null,
+          "rounds_to_clear_current": 5.0,
+          "weakest_pc_clock": null,
+          "per_entry": {
+            "boss": {
+              "group_hp": 357.0,
+              "hp_share_pct": 100.0,
+              "group_damage": 0.0,
+              "damage_per_hp": 0.0
+            }
+          }
+        },
+        "adjusted": {
+          "allocated_hp": 357.0,
+          "hp_pct_of_budget": 100.0,
+          "hp_band": "on target",
+          "monster_damage_per_round": 0.0,
+          "damage_pct_of_budget": 0.0,
+          "damage_band": "under",
+          "rounds_to_tpk_current": null,
+          "rounds_to_clear_current": 5.0,
+          "weakest_pc_clock": null,
+          "per_entry": {
+            "boss": {
+              "group_hp": 357.0,
+              "hp_share_pct": 100.0,
+              "group_damage": 0.0,
+              "damage_per_hp": 0.0
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "zero_sustained_party_damage",
+      "function": "compute_tally",
+      "args": {
+        "party": {
+          "party_size": 4,
+          "total_hp": 163.0,
+          "lowest_hp": 33.0,
+          "avg_ac": 15.0,
+          "avg_attack_bonus": 6.0,
+          "party_nova": 106.5,
+          "party_sustained": 0.0
+        },
+        "settings": {
+          "nova_rounds": 2.0,
+          "sustained_rounds": 3.0,
+          "tpk_rounds": 3.0,
+          "target_player_hit_pct": 45,
+          "target_monster_hit_pct": 70,
+          "tolerance_pct": 10.0
+        },
+        "entries": [
+          {
+            "entry_id": "boss",
+            "count": 1,
+            "hp_each": 178,
+            "hp_locked": false,
+            "damage_per_round_each": 27.0
+          },
+          {
+            "entry_id": "minion",
+            "count": 3,
+            "hp_each": 60,
+            "hp_locked": false,
+            "damage_per_round_each": 9.0
+          }
+        ],
+        "adjustments": null
+      },
+      "expected": {
+        "raw": {
+          "allocated_hp": 358.0,
+          "hp_pct_of_budget": 168.07511737089203,
+          "hp_band": "over",
+          "monster_damage_per_round": 54.0,
+          "damage_pct_of_budget": 99.38650306748465,
+          "damage_band": "on target",
+          "rounds_to_tpk_current": 3.0185185185185186,
+          "rounds_to_clear_current": null,
+          "weakest_pc_clock": 0.6111111111111112,
+          "per_entry": {
+            "boss": {
+              "group_hp": 178.0,
+              "hp_share_pct": 83.56807511737088,
+              "group_damage": 27.0,
+              "damage_per_hp": 0.15168539325842698
+            },
+            "minion": {
+              "group_hp": 180.0,
+              "hp_share_pct": 84.50704225352112,
+              "group_damage": 27.0,
+              "damage_per_hp": 0.15
+            }
+          }
+        },
+        "adjusted": {
+          "allocated_hp": 358.0,
+          "hp_pct_of_budget": 168.07511737089203,
+          "hp_band": "over",
+          "monster_damage_per_round": 54.0,
+          "damage_pct_of_budget": 99.38650306748465,
+          "damage_band": "on target",
+          "rounds_to_tpk_current": 3.0185185185185186,
+          "rounds_to_clear_current": null,
+          "weakest_pc_clock": 0.6111111111111112,
+          "per_entry": {
+            "boss": {
+              "group_hp": 178.0,
+              "hp_share_pct": 83.56807511737088,
+              "group_damage": 27.0,
+              "damage_per_hp": 0.15168539325842698
+            },
+            "minion": {
+              "group_hp": 180.0,
+              "hp_share_pct": 84.50704225352112,
+              "group_damage": 27.0,
+              "damage_per_hp": 0.15
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "neutral_adjustments_omitted",
+      "function": "compute_tally",
+      "args": {
+        "party": {
+          "party_size": 4,
+          "total_hp": 163.0,
+          "lowest_hp": 33.0,
+          "avg_ac": 15.0,
+          "avg_attack_bonus": 6.0,
+          "party_nova": 106.5,
+          "party_sustained": 48.0
+        },
+        "settings": {
+          "nova_rounds": 2.0,
+          "sustained_rounds": 3.0,
+          "tpk_rounds": 3.0,
+          "target_player_hit_pct": 45,
+          "target_monster_hit_pct": 70,
+          "tolerance_pct": 10.0
+        },
+        "entries": [
+          {
+            "entry_id": "boss",
+            "count": 1,
+            "hp_each": 357,
+            "hp_locked": false,
+            "damage_per_round_each": 54.333333333333336
+          }
+        ],
+        "adjustments": null
+      },
+      "expected": {
+        "raw": {
+          "allocated_hp": 357.0,
+          "hp_pct_of_budget": 100.0,
+          "hp_band": "on target",
+          "monster_damage_per_round": 54.333333333333336,
+          "damage_pct_of_budget": 100.0,
+          "damage_band": "on target",
+          "rounds_to_tpk_current": 3.0,
+          "rounds_to_clear_current": 5.0,
+          "weakest_pc_clock": 0.607361963190184,
+          "per_entry": {
+            "boss": {
+              "group_hp": 357.0,
+              "hp_share_pct": 100.0,
+              "group_damage": 54.333333333333336,
+              "damage_per_hp": 0.15219421101774044
+            }
+          }
+        },
+        "adjusted": {
+          "allocated_hp": 357.0,
+          "hp_pct_of_budget": 100.0,
+          "hp_band": "on target",
+          "monster_damage_per_round": 54.333333333333336,
+          "damage_pct_of_budget": 100.0,
+          "damage_band": "on target",
+          "rounds_to_tpk_current": 3.0,
+          "rounds_to_clear_current": 5.0,
+          "weakest_pc_clock": 0.607361963190184,
+          "per_entry": {
+            "boss": {
+              "group_hp": 357.0,
+              "hp_share_pct": 100.0,
+              "group_damage": 54.333333333333336,
+              "damage_per_hp": 0.15219421101774044
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "neutral_adjustments_explicit",
+      "function": "compute_tally",
+      "args": {
+        "party": {
+          "party_size": 4,
+          "total_hp": 163.0,
+          "lowest_hp": 33.0,
+          "avg_ac": 15.0,
+          "avg_attack_bonus": 6.0,
+          "party_nova": 106.5,
+          "party_sustained": 48.0
+        },
+        "settings": {
+          "nova_rounds": 2.0,
+          "sustained_rounds": 3.0,
+          "tpk_rounds": 3.0,
+          "target_player_hit_pct": 45,
+          "target_monster_hit_pct": 70,
+          "tolerance_pct": 10.0
+        },
+        "entries": [
+          {
+            "entry_id": "boss",
+            "count": 1,
+            "hp_each": 357,
+            "hp_locked": false,
+            "damage_per_round_each": 54.333333333333336
+          }
+        ],
+        "adjustments": {
+          "party_damage_multiplier": 1.0,
+          "monster_damage_multiplier": 1.0,
+          "monster_hit_multiplier": 1.0,
+          "per_entry": {}
+        }
+      },
+      "expected": {
+        "raw": {
+          "allocated_hp": 357.0,
+          "hp_pct_of_budget": 100.0,
+          "hp_band": "on target",
+          "monster_damage_per_round": 54.333333333333336,
+          "damage_pct_of_budget": 100.0,
+          "damage_band": "on target",
+          "rounds_to_tpk_current": 3.0,
+          "rounds_to_clear_current": 5.0,
+          "weakest_pc_clock": 0.607361963190184,
+          "per_entry": {
+            "boss": {
+              "group_hp": 357.0,
+              "hp_share_pct": 100.0,
+              "group_damage": 54.333333333333336,
+              "damage_per_hp": 0.15219421101774044
+            }
+          }
+        },
+        "adjusted": {
+          "allocated_hp": 357.0,
+          "hp_pct_of_budget": 100.0,
+          "hp_band": "on target",
+          "monster_damage_per_round": 54.333333333333336,
+          "damage_pct_of_budget": 100.0,
+          "damage_band": "on target",
+          "rounds_to_tpk_current": 3.0,
+          "rounds_to_clear_current": 5.0,
+          "weakest_pc_clock": 0.607361963190184,
+          "per_entry": {
+            "boss": {
+              "group_hp": 357.0,
+              "hp_share_pct": 100.0,
+              "group_damage": 54.333333333333336,
+              "damage_per_hp": 0.15219421101774044
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "non_neutral_monster_damage_multiplier",
+      "function": "compute_tally",
+      "args": {
+        "party": {
+          "party_size": 4,
+          "total_hp": 163.0,
+          "lowest_hp": 33.0,
+          "avg_ac": 15.0,
+          "avg_attack_bonus": 6.0,
+          "party_nova": 106.5,
+          "party_sustained": 48.0
+        },
+        "settings": {
+          "nova_rounds": 2.0,
+          "sustained_rounds": 3.0,
+          "tpk_rounds": 3.0,
+          "target_player_hit_pct": 45,
+          "target_monster_hit_pct": 70,
+          "tolerance_pct": 10.0
+        },
+        "entries": [
+          {
+            "entry_id": "boss",
+            "count": 1,
+            "hp_each": 357,
+            "hp_locked": false,
+            "damage_per_round_each": 54.333333333333336
+          }
+        ],
+        "adjustments": {
+          "party_damage_multiplier": 1.0,
+          "monster_damage_multiplier": 0.5,
+          "monster_hit_multiplier": 1.0,
+          "per_entry": {}
+        }
+      },
+      "expected": {
+        "raw": {
+          "allocated_hp": 357.0,
+          "hp_pct_of_budget": 100.0,
+          "hp_band": "on target",
+          "monster_damage_per_round": 54.333333333333336,
+          "damage_pct_of_budget": 100.0,
+          "damage_band": "on target",
+          "rounds_to_tpk_current": 3.0,
+          "rounds_to_clear_current": 5.0,
+          "weakest_pc_clock": 0.607361963190184,
+          "per_entry": {
+            "boss": {
+              "group_hp": 357.0,
+              "hp_share_pct": 100.0,
+              "group_damage": 54.333333333333336,
+              "damage_per_hp": 0.15219421101774044
+            }
+          }
+        },
+        "adjusted": {
+          "allocated_hp": 357.0,
+          "hp_pct_of_budget": 100.0,
+          "hp_band": "on target",
+          "monster_damage_per_round": 27.166666666666668,
+          "damage_pct_of_budget": 50.0,
+          "damage_band": "under",
+          "rounds_to_tpk_current": 6.0,
+          "rounds_to_clear_current": 5.0,
+          "weakest_pc_clock": 1.214723926380368,
+          "per_entry": {
+            "boss": {
+              "group_hp": 357.0,
+              "hp_share_pct": 100.0,
+              "group_damage": 27.166666666666668,
+              "damage_per_hp": 0.07609710550887022
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "distribute_remainder_proportional_locked",
+      "function": "distribute_remainder",
+      "args": {
+        "entries": [
+          {
+            "entry_id": "boss",
+            "count": 1,
+            "hp_each": 100,
+            "hp_locked": true,
+            "damage_per_round_each": 10.0
+          },
+          {
+            "entry_id": "minion",
+            "count": 3,
+            "hp_each": 50,
+            "hp_locked": false,
+            "damage_per_round_each": 5.0
+          }
+        ],
+        "hp_budget": 357.0,
+        "mode": "proportional"
+      },
+      "expected": {
+        "entries": [
+          {
+            "entry_id": "boss",
+            "count": 1,
+            "hp_each": 100,
+            "hp_locked": true,
+            "damage_per_round_each": 10.0
+          },
+          {
+            "entry_id": "minion",
+            "count": 3,
+            "hp_each": 86,
+            "hp_locked": false,
+            "damage_per_round_each": 5.0
+          }
+        ],
+        "residual": -1.0
+      }
+    },
+    {
+      "name": "distribute_remainder_equal_residual",
+      "function": "distribute_remainder",
+      "args": {
+        "entries": [
+          {
+            "entry_id": "a",
+            "count": 1,
+            "hp_each": 10,
+            "hp_locked": false,
+            "damage_per_round_each": 1.0
+          },
+          {
+            "entry_id": "b",
+            "count": 1,
+            "hp_each": 10,
+            "hp_locked": false,
+            "damage_per_round_each": 1.0
+          },
+          {
+            "entry_id": "c",
+            "count": 1,
+            "hp_each": 10,
+            "hp_locked": false,
+            "damage_per_round_each": 1.0
+          }
+        ],
+        "hp_budget": 40.0,
+        "mode": "equal"
+      },
+      "expected": {
+        "entries": [
+          {
+            "entry_id": "a",
+            "count": 1,
+            "hp_each": 13,
+            "hp_locked": false,
+            "damage_per_round_each": 1.0
+          },
+          {
+            "entry_id": "b",
+            "count": 1,
+            "hp_each": 13,
+            "hp_locked": false,
+            "damage_per_round_each": 1.0
+          },
+          {
+            "entry_id": "c",
+            "count": 1,
+            "hp_each": 13,
+            "hp_locked": false,
+            "damage_per_round_each": 1.0
+          }
+        ],
+        "residual": 1.0
+      }
+    },
+    {
+      "name": "distribute_remainder_floor_at_one_hp",
+      "function": "distribute_remainder",
+      "args": {
+        "entries": [
+          {
+            "entry_id": "a",
+            "count": 1,
+            "hp_each": 5,
+            "hp_locked": false,
+            "damage_per_round_each": 1.0
+          },
+          {
+            "entry_id": "b",
+            "count": 1,
+            "hp_each": 5,
+            "hp_locked": false,
+            "damage_per_round_each": 1.0
+          }
+        ],
+        "hp_budget": 0.0,
+        "mode": "proportional"
+      },
+      "expected": {
+        "entries": [
+          {
+            "entry_id": "a",
+            "count": 1,
+            "hp_each": 1,
+            "hp_locked": false,
+            "damage_per_round_each": 1.0
+          },
+          {
+            "entry_id": "b",
+            "count": 1,
+            "hp_each": 1,
+            "hp_locked": false,
+            "damage_per_round_each": 1.0
+          }
+        ],
+        "residual": -2.0
+      }
+    }
+  ]
+}
