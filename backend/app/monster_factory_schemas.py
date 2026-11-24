@@ -303,6 +303,11 @@ class MonsterStatBlockOut(BaseModel):
     legendary_actions: list[dict[str, Any]] | None
     lair_actions: list[dict[str, Any]] | None
     is_saved_template: bool
+    external_id: str
+    image_url: str | None
+    tags: list[str]
+    notes: str | None
+    origin: str
     created_at: datetime
     updated_at: datetime
 

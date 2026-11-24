@@ -1,3 +1,4 @@
+import uuid
 from datetime import date as DateType
 from datetime import datetime
 from decimal import Decimal
@@ -899,11 +900,19 @@ class MonsterStatBlock(Base):
     has_legendary_actions: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     legendary_action_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     has_lair_actions: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Deprecated (Combat Planner rework Task 1.4): superseded by damage_sources +
+    # combat_turns. Kept in place for historical display only; new code should not
+    # write to this column. See scripts/migrate_legacy_monster_actions.py.
     actions: Mapped[list | None] = mapped_column(JSON, nullable=True)
     legendary_actions: Mapped[list | None] = mapped_column(JSON, nullable=True)
     lair_actions: Mapped[list | None] = mapped_column(JSON, nullable=True)
     is_saved_template: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     primary_turn_mode: Mapped[str] = mapped_column(String(10), nullable=False, default="auto")
+    external_id: Mapped[str] = mapped_column(String(36), nullable=False, unique=True, default=lambda: str(uuid.uuid4()))
+    image_url: Mapped[str | None] = mapped_column(String(1024), nullable=True)
+    tags: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    origin: Mapped[str] = mapped_column(String(10), nullable=False, default="manual")
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), onupdate=func.now())
 
@@ -913,6 +922,9 @@ class MonsterStatBlock(Base):
         CheckConstraint("ac >= 0", name="ck_monster_ac"),
         CheckConstraint("legendary_action_count >= 0", name="ck_monster_legendary_action_count"),
         CheckConstraint("primary_turn_mode IN ('auto', 'manual')", name="ck_monster_primary_turn_mode"),
+        CheckConstraint(
+            "origin IN ('manual', 'quickstart', 'legacy', 'fork')", name="ck_monster_origin"
+        ),
     )
 
     creature_archetype: Mapped["CreatureArchetype | None"] = relationship("CreatureArchetype")

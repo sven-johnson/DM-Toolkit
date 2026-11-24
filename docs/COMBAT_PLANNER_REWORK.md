@@ -431,7 +431,7 @@ Do not write any code until I approve the plan.
 
 ### Task 1.4 - Monster Library Fields and Legacy Action Migration
 
-**Status:** [ ] Not started
+**Status:** [x] Complete
 
 **Depends on:** Tasks 1.1, 1.2, 1.3 complete
 
@@ -481,14 +481,14 @@ Do not write any code until I approve the plan.
 ```
 
 **Completion Criteria:**
-- [ ] external_id added and backfilled, unique
-- [ ] Image storage matches the wiki pattern
-- [ ] tags, notes, origin added
-- [ ] Library flag behavior documented (is_saved_template means in library)
-- [ ] Legacy migration is idempotent and has a dry-run mode
-- [ ] Existing monsters have damage sources and a primary standard turn after migration
-- [ ] Unparseable actions are logged, not dropped
-- [ ] Tests pass
+- [x] external_id added and backfilled, unique
+- [x] Image storage matches the wiki pattern
+- [x] tags, notes, origin added
+- [x] Library flag behavior documented (is_saved_template means in library)
+- [x] Legacy migration is idempotent and has a dry-run mode
+- [x] Existing monsters have damage sources and a primary standard turn after migration
+- [x] Unparseable actions are logged, not dropped
+- [x] Tests pass
 
 ---
 
