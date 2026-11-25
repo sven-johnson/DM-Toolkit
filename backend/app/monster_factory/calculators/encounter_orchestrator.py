@@ -399,6 +399,12 @@ def rebalance_encounter(
     Any argument passed as None uses the existing encounter's values.
     The encounter_name is always preserved.
     Returns a fresh GeneratedEncounter; never mutates existing.
+
+    Deprecated (Combat Planner rework Task 2.3): superseded by the
+    quickstart suggestion engine (calculators/quickstart.py), which
+    produces an editable draft instead of silently recalculating a saved
+    encounter on every change. Kept in place -- not deleted -- until
+    Task 4.9 removes the UI paths that still call this.
     """
     # Reconstruct composition from existing if not provided
     if new_composition is None:

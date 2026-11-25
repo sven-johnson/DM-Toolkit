@@ -683,7 +683,7 @@ Do not write any code until I approve the plan.
 
 ### Task 2.3 - Quickstart Suggestion Engine
 
-**Status:** [ ] Not started
+**Status:** [x] Complete
 
 **Depends on:** Task 2.2 complete
 
@@ -740,12 +740,12 @@ Do not write any code until I approve the plan.
 ```
 
 **Completion Criteria:**
-- [ ] quickstart.py produces an unpersisted draft from template, preset, and party
-- [ ] Share fallback to role weights works and explicit shares override it
-- [ ] HP, damage sources, AC, and attack bonus suggestions all derive from the budget and rule system
-- [ ] Suggestion deltas reported
-- [ ] Old rebalance paths marked deprecated, not deleted
-- [ ] All tests pass
+- [x] quickstart.py produces an unpersisted draft from template, preset, and party
+- [x] Share fallback to role weights works and explicit shares override it
+- [x] HP, damage sources, AC, and attack bonus suggestions all derive from the budget and rule system
+- [x] Suggestion deltas reported
+- [x] Old rebalance paths marked deprecated, not deleted
+- [x] All tests pass
 
 ---
 
