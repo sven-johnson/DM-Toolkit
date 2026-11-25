@@ -1,0 +1,183 @@
+.dsm-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  z-index: 350;
+  padding: 2rem 1rem;
+  overflow-y: auto;
+}
+
+.dsm-modal {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  width: min(560px, 100%);
+  display: flex;
+  flex-direction: column;
+}
+
+.dsm-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.dsm-title { font-size: 0.95rem; font-weight: 600; color: var(--text-heading); margin: 0; }
+
+.dsm-close {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 1.1rem;
+  padding: 0.2rem 0.4rem;
+  border-radius: var(--radius);
+}
+.dsm-close:hover { color: var(--text); }
+
+.dsm-body {
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  max-height: 70vh;
+  overflow-y: auto;
+}
+
+.dsm-field { display: flex; flex-direction: column; gap: 0.25rem; position: relative; }
+.dsm-field--full { grid-column: 1 / -1; }
+
+.dsm-label {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.dsm-input, .dsm-select {
+  background: var(--bg-input);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.4rem 0.55rem;
+  font-size: 0.85rem;
+  font-family: var(--sans);
+  width: 100%;
+  box-sizing: border-box;
+}
+.dsm-input:focus, .dsm-select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.dsm-input--custom-die { margin-top: 0.3rem; }
+
+.dsm-error { font-size: 0.72rem; color: var(--danger); }
+.dsm-helper-text { font-size: 0.72rem; color: var(--text-muted); font-style: italic; }
+
+.dsm-check-row { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.15rem; }
+.dsm-check-label { font-size: 0.78rem; color: var(--text); }
+
+/* ── Combobox ── */
+.dsm-combobox { position: relative; }
+
+.dsm-combobox-list {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 0;
+  right: 0;
+  z-index: 10;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  max-height: 180px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0.25rem;
+  list-style: none;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+}
+
+.dsm-combobox-option {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  color: var(--text);
+  font-size: 0.82rem;
+  padding: 0.3rem 0.5rem;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.dsm-combobox-option:hover { background: var(--bg-input); }
+
+/* ── Dice grid ── */
+.dsm-dice-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 0.6rem;
+}
+
+/* ── Live preview ── */
+.dsm-preview {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.5rem 0.65rem;
+  font-size: 0.85rem;
+  color: var(--text);
+}
+.dsm-preview-note { color: var(--text-muted); font-style: italic; font-size: 0.78rem; }
+
+/* ── More options ── */
+.dsm-more-toggle {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  padding: 0.2rem 0;
+  cursor: pointer;
+  text-align: left;
+}
+.dsm-more-toggle:hover { color: var(--text); }
+
+.dsm-more-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+}
+
+/* ── Actions ── */
+.dsm-actions { display: flex; gap: 0.5rem; justify-content: flex-end; margin-top: 0.25rem; }
+
+.dsm-cancel-btn {
+  background: none;
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: var(--radius);
+  padding: 0.4rem 0.9rem;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.dsm-cancel-btn:hover { border-color: var(--accent); }
+
+.dsm-save-btn {
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  color: white;
+  border-radius: var(--radius);
+  padding: 0.4rem 0.9rem;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.dsm-save-btn:hover:not(:disabled) { background: var(--accent-hover); }
+.dsm-save-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* ── Responsive ── */
+@media (max-width: 600px) {
+  .dsm-dice-grid, .dsm-more-grid { grid-template-columns: 1fr; }
+}

@@ -840,10 +840,15 @@ class NameSuggestion(Base):
         # A plain UNIQUE(kind, name, gm_profile_id) would not catch duplicate
         # global (NULL) entries, since both MySQL and SQLite treat NULL as
         # distinct from itself in unique indexes. COALESCE to '' so global
-        # entries are compared against each other too.
+        # entries are compared against each other too. The expression needs
+        # its own wrapping parens -- MySQL 8.0.13+'s functional-key-part
+        # syntax requires CREATE INDEX ... (col, (expr)), not (col, expr) --
+        # matching alembic/versions/0027_name_suggestions.py's raw SQL
+        # exactly, since this Index definition is also what
+        # Base.metadata.create_all() uses (e.g. scripts/seed_e2e.py).
         Index(
             "uq_name_suggestion_kind_name_profile",
-            "kind", "name", text("COALESCE(gm_profile_id, '')"),
+            "kind", "name", text("(COALESCE(gm_profile_id, ''))"),
             unique=True,
         ),
     )

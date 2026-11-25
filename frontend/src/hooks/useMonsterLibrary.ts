@@ -175,6 +175,9 @@ export function useUpdateMonsterDamageSource(monsterId: string) {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: _monsterSourcesKey(monsterId) })
       void queryClient.invalidateQueries({ queryKey: _monsterKey(monsterId) })
+      // Resolved turn/line-item totals are computed from the source's
+      // current dice math, so any turn referencing it must refetch too.
+      void queryClient.invalidateQueries({ queryKey: _monsterTurnsKey(monsterId) })
     },
   })
 }

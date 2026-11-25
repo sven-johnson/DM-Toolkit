@@ -1,0 +1,128 @@
+.dsp-root { display: flex; flex-direction: column; gap: 0.75rem; }
+
+.dsp-loading { font-size: 0.82rem; color: var(--text-muted); }
+
+/* ── Empty state ── */
+.dsp-empty { padding: 2rem 1rem; text-align: center; }
+.dsp-empty-title { font-size: 0.9rem; font-weight: 600; color: var(--text); margin-bottom: 0.3rem; }
+.dsp-empty-sub { font-size: 0.8rem; color: var(--text-muted); }
+
+/* ── List ── */
+.dsp-list {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+.dsp-list-header,
+.dsp-row {
+  display: grid;
+  grid-template-columns: 1.4fr 0.9fr 0.6fr 0.9fr 0.5fr 0.8fr auto;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+}
+
+.dsp-list-header {
+  border-bottom: 1px solid var(--border);
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.dsp-row { border-bottom: 1px solid var(--border); font-size: 0.85rem; }
+.dsp-row:last-child { border-bottom: none; }
+
+.dsp-cell { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dsp-cell--name { font-weight: 600; color: var(--text-heading); white-space: nowrap; }
+.dsp-cell--dice { color: var(--text-muted); font-family: var(--mono, monospace); white-space: nowrap; }
+.dsp-cell--avg { color: var(--text-muted); white-space: nowrap; }
+.dsp-cell--usage { color: var(--text-muted); font-size: 0.78rem; white-space: nowrap; }
+.dsp-cell--actions { display: flex; gap: 0.3rem; justify-content: flex-end; }
+
+.dsp-tag {
+  display: inline-block;
+  background: var(--bg-input);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.05rem 0.4rem;
+  font-size: 0.7rem;
+}
+
+.dsp-tag--bonus { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
+
+.dsp-action-btn {
+  background: none;
+  border: 1px solid transparent;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  padding: 0.15rem 0.4rem;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.dsp-action-btn:hover { border-color: var(--border); color: var(--text); }
+.dsp-action-btn--danger:hover { border-color: var(--danger); color: var(--danger); }
+.dsp-action-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* ── Delete confirmation ── */
+.dsp-confirm {
+  background: color-mix(in srgb, var(--danger) 8%, var(--bg-card));
+  border-bottom: 1px solid var(--border);
+  padding: 0.6rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.dsp-confirm-text { font-size: 0.82rem; color: var(--text); margin: 0; }
+.dsp-confirm-actions { display: flex; gap: 0.4rem; justify-content: flex-end; }
+
+.dsp-cancel-btn, .dsp-danger-btn {
+  border-radius: var(--radius);
+  padding: 0.3rem 0.7rem;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.dsp-cancel-btn { background: none; border: 1px solid var(--border); color: var(--text); }
+.dsp-cancel-btn:hover { border-color: var(--accent); }
+
+.dsp-danger-btn { background: var(--danger); border: 1px solid var(--danger); color: white; }
+.dsp-danger-btn:hover { opacity: 0.9; }
+
+/* ── Add button ── */
+.dsp-add-btn {
+  background: none;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  color: var(--text-muted);
+  padding: 0.5rem;
+  font-size: 0.85rem;
+  cursor: pointer;
+  align-self: stretch;
+}
+.dsp-add-btn:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, var(--bg-card)); }
+
+/* ── Responsive ── */
+@media (max-width: 600px) {
+  .dsp-list-header { display: none; }
+  .dsp-row {
+    grid-template-columns: 1fr 1fr;
+    grid-template-areas:
+      "name    actions"
+      "dice    avg"
+      "kind    bonus"
+      "usage   usage";
+  }
+  .dsp-cell--name { grid-area: name; }
+  .dsp-cell--actions { grid-area: actions; }
+  .dsp-cell--dice { grid-area: dice; }
+  .dsp-cell--avg { grid-area: avg; }
+  .dsp-cell--kind { grid-area: kind; }
+  .dsp-cell--bonus { grid-area: bonus; }
+  .dsp-cell--usage { grid-area: usage; }
+}

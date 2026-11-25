@@ -6,6 +6,7 @@ import {
   useStatDefinitions,
   useUpsertStats,
 } from '../../hooks/useCombatStats'
+import { DamageSourcesPanel } from './DamageSourcesPanel'
 import { TurnEditor } from './TurnEditor'
 import './CombatStatsEditor.css'
 
@@ -23,7 +24,7 @@ function fmtMod(n: number): string {
   return n >= 0 ? `+${n}` : `${n}`
 }
 
-type SubTab = 'scores' | 'abilities'
+type SubTab = 'scores' | 'sources' | 'abilities'
 
 interface Props {
   characterId: string
@@ -66,6 +67,11 @@ export function CombatStatsEditor({ characterId, characterLevel, campaignId }: P
           className={`cse-tab-btn${subTab === 'scores' ? ' cse-tab-btn--active' : ''}`}
           onClick={() => setSubTab('scores')}>
           Ability Scores
+        </button>
+        <button type="button" role="tab" aria-selected={subTab === 'sources'}
+          className={`cse-tab-btn${subTab === 'sources' ? ' cse-tab-btn--active' : ''}`}
+          onClick={() => setSubTab('sources')}>
+          Damage Sources
         </button>
         <button type="button" role="tab" aria-selected={subTab === 'abilities'}
           className={`cse-tab-btn${subTab === 'abilities' ? ' cse-tab-btn--active' : ''}`}
@@ -113,7 +119,14 @@ export function CombatStatsEditor({ characterId, characterLevel, campaignId }: P
         </div>
       )}
 
-      {/* ── Tab 2: Damage Turns ── */}
+      {/* ── Tab 2: Damage Sources ── */}
+      {subTab === 'sources' && (
+        <div role="tabpanel">
+          <DamageSourcesPanel characterId={characterId} />
+        </div>
+      )}
+
+      {/* ── Tab 3: Damage Turns ── */}
       {subTab === 'abilities' && (
         <div role="tabpanel">
           <TurnEditor characterId={characterId} characterLevel={characterLevel} />

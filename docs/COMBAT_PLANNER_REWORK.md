@@ -991,7 +991,7 @@ Do not write any code until I approve the plan.
 
 ### Task 4.2 - Damage Source Modal and List
 
-**Status:** [ ] Not started
+**Status:** [x] Complete
 
 **Depends on:** Task 4.1 complete
 
@@ -1033,12 +1033,12 @@ Do not write any code until I approve the plan.
 ```
 
 **Completion Criteria:**
-- [ ] Damage Sources list renders with usage counts and actions
-- [ ] Modal creates and edits with a live average preview
-- [ ] Name combobox offers suggestions and accepts free text
-- [ ] In-use delete flow works
-- [ ] Editing a source refreshes turn totals and the character's nova and sustained values
-- [ ] No TypeScript errors
+- [x] Damage Sources list renders with usage counts and actions
+- [x] Modal creates and edits with a live average preview
+- [x] Name combobox offers suggestions and accepts free text
+- [x] In-use delete flow works
+- [x] Editing a source refreshes turn totals and the character's nova and sustained values
+- [x] No TypeScript errors
 
 ---
 

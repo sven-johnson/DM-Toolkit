@@ -313,6 +313,9 @@ export function useUpdateCharacterDamageSource(characterId: string) {
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: _sourcesKey(characterId) })
+      // Resolved turn/line-item totals are computed from the source's
+      // current dice math, so any turn referencing it must refetch too.
+      void qc.invalidateQueries({ queryKey: _turnsKey(characterId) })
     },
   })
 }
