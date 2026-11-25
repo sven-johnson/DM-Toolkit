@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session as DBSession
 from ..auth import get_current_user, require_campaign_role
 from ..database import get_db
 from ..models import Campaign, Character, User
-from ..schemas import CharacterCreate, CharacterOut, CharacterUpdate
+from ..schemas import CharacterOut, CharacterUpdate
 
 
 def _parse_signed_int(s: str) -> int:
@@ -182,27 +182,6 @@ def parse_dnd_beyond_pdf(content: bytes) -> dict:
     }
 
 router = APIRouter()
-
-
-@router.post(
-    "/campaigns/{campaign_id}/characters",
-    response_model=CharacterOut,
-    status_code=status.HTTP_201_CREATED,
-)
-def create_character(
-    campaign_id: str,
-    body: CharacterCreate,
-    db: DBSession = Depends(get_db),
-    user: User = Depends(get_current_user),
-) -> Character:
-    require_campaign_role(campaign_id, user, db, min_role="game_master")
-    if not db.query(Campaign).filter(Campaign.id == campaign_id).first():
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found")
-    character = Character(id=str(uuid_lib.uuid4()), campaign_id=campaign_id, **body.model_dump())
-    db.add(character)
-    db.commit()
-    db.refresh(character)
-    return character
 
 
 @router.get("/{character_id}", response_model=CharacterOut)

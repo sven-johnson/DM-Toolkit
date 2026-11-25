@@ -16,6 +16,7 @@ from ..schemas import (
     CampaignOut,
     CampaignUpdate,
     CampaignWithRelations,
+    CharacterCreate,
     CharacterOut,
     SessionOut,
     StorylineOut,
@@ -226,6 +227,26 @@ def list_campaign_characters(
         .order_by(Character.id)
         .all()
     )
+
+
+@router.post(
+    "/{campaign_id}/characters",
+    response_model=CharacterOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_campaign_character(
+    campaign_id: str,
+    body: CharacterCreate,
+    db: DBSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> Character:
+    require_campaign_role(campaign_id, user, db, min_role="game_master")
+    _get_campaign_or_404(campaign_id, db)
+    character = Character(id=str(uuid.uuid4()), campaign_id=campaign_id, **body.model_dump())
+    db.add(character)
+    db.commit()
+    db.refresh(character)
+    return character
 
 
 # ── Member management ─────────────────────────────────────────────────────────
