@@ -24,6 +24,7 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .database import Base
+from .monster_factory.calculators.damage_sources import format_dice_notation, source_average
 
 
 class Campaign(Base):
@@ -1344,16 +1345,20 @@ class CharacterCombatTurnLineItem(Base):
     def entry_subtotal(self) -> float:
         return self.entry_average * self.quantity
 
+    @property
+    def entry_dice_notation(self) -> str | None:
+        if self.damage_source is not None:
+            return self.damage_source.dice_notation
+        return self.dice_notation
+
 
 class DamageSource(Base):
     """A reusable damage record owned by exactly one character or one monster.
 
     average_damage and dice_notation are intentionally not columns — they are
-    derived from the dice fields (or average_override) at read time. Task 2.1
-    of the combat planner rework formalizes this math as pure, tested
-    functions in app/monster_factory/calculators/; this property should be
-    refactored to delegate to that module once it exists, rather than
-    duplicate the formula.
+    derived from the dice fields (or average_override) at read time, via the
+    pure functions in app/monster_factory/calculators/damage_sources.py
+    (Combat Planner rework Task 2.1).
     """
 
     __tablename__ = "damage_sources"
@@ -1405,17 +1410,10 @@ class DamageSource(Base):
 
     @property
     def average_damage(self) -> float:
-        if self.average_override is not None:
-            return self.average_override
-        return self.damage_dice_count * (self.damage_die_size + 1) / 2 + self.flat_modifier
+        return source_average(
+            self.damage_dice_count, self.damage_die_size, self.flat_modifier, self.average_override
+        )
 
     @property
     def dice_notation(self) -> str:
-        if self.damage_dice_count <= 0:
-            return str(self.flat_modifier)
-        base = f"{self.damage_dice_count}d{self.damage_die_size}"
-        if self.flat_modifier > 0:
-            return f"{base}+{self.flat_modifier}"
-        if self.flat_modifier < 0:
-            return f"{base}{self.flat_modifier}"
-        return base
+        return format_dice_notation(self.damage_dice_count, self.damage_die_size, self.flat_modifier)

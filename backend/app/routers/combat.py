@@ -8,7 +8,8 @@ import math
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DBSession, selectinload
 
 from ..auth import get_current_user
@@ -19,18 +20,30 @@ from ..models import (
     CharacterCombatTurnLineItem,
     CharacterSkill as CharacterSkillORM,
     CharacterStat as CharacterStatORM,
+    DamageSource,
     SkillDefinition,
     StatDefinition,
     User,
 )
+from ..monster_factory.calculators.damage_sources import parse_dice_notation
 from ..monster_factory.services.character_combat_service import (
     CharacterTurnSummary,
     TurnLineItemSummary,
+    enforce_primary_turn,
     get_character_turns,
+    get_turn_summary,
     load_character_combat_profile,
+    validate_line_item_owner,
 )
 from ..rule_system_helpers import get_campaign_rule_system
 from ..rule_systems.loader import get_rule_system
+from ..schemas import (
+    DamageSourceCreate,
+    DamageSourceRead,
+    DamageSourceUpdate,
+    DamageSourceUsageOut,
+    DamageSourceUsageTurn,
+)
 
 router = APIRouter()
 
@@ -294,22 +307,39 @@ def upsert_skills(
 
 class TurnIn(BaseModel):
     name: str
-    turn_type: str          # nova | sustained | variant
+    turn_type: str          # nova | sustained | variant (character) / standard | variant (monster)
     is_primary: bool = False
     notes: Optional[str] = None
     sort_order: int = 0
 
 class LineItemIn(BaseModel):
-    name: str
+    """Either source-backed (damage_source_id + quantity) or manual (name +
+    average_damage, dice_notation optional) -- never both, never neither."""
+    damage_source_id: Optional[int] = None
+    quantity: int = 1
+    name: Optional[str] = None
     dice_notation: Optional[str] = None
-    average_damage: float
+    average_damage: Optional[float] = None
     is_bonus_action: bool = False
     notes: Optional[str] = None
     sort_order: int = 0
 
+    @model_validator(mode="after")
+    def _check_shape(self) -> "LineItemIn":
+        if self.damage_source_id is not None:
+            return self
+        if self.name is not None and self.average_damage is not None:
+            return self
+        raise ValueError("Provide damage_source_id, or both name and average_damage")
+
 class ReorderItem(BaseModel):
     id: int
     sort_order: int
+
+class ConvertManualResult(BaseModel):
+    converted: list[int]
+    skipped: list[int]
+    created_sources: list[str]
 
 # ── Turn helpers ──────────────────────────────────────────────────────────────
 
@@ -322,48 +352,6 @@ def _get_turn_or_404(turn_id: int, character_id: str, db: DBSession) -> Characte
     if not turn:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Turn not found")
     return turn
-
-
-def _enforce_primary(character_id: str, turn_type: str, exclude_id: int, db: DBSession) -> None:
-    """Unset is_primary on all other turns of the same type for this character."""
-    db.query(CharacterCombatTurn).filter(
-        CharacterCombatTurn.character_id == character_id,
-        CharacterCombatTurn.turn_type == turn_type,
-        CharacterCombatTurn.id != exclude_id,
-    ).update({"is_primary": False}, synchronize_session=False)
-
-
-def _turn_to_summary(turn: CharacterCombatTurn) -> CharacterTurnSummary:
-    items = sorted(turn.line_items, key=lambda li: (li.sort_order, li.id))
-    return CharacterTurnSummary(
-        id=turn.id,
-        name=turn.name,
-        turn_type=turn.turn_type,
-        is_primary=turn.is_primary,
-        notes=turn.notes,
-        sort_order=turn.sort_order,
-        line_items=[
-            TurnLineItemSummary(
-                id=li.id, name=li.name, dice_notation=li.dice_notation,
-                average_damage=li.average_damage, is_bonus_action=li.is_bonus_action,
-                notes=li.notes, sort_order=li.sort_order,
-            )
-            for li in items
-        ],
-        turn_total=sum(li.average_damage for li in items),
-    )
-
-
-def _reload_turn(turn_id: int, db: DBSession) -> CharacterTurnSummary:
-    turn = (
-        db.query(CharacterCombatTurn)
-        .options(selectinload(CharacterCombatTurn.line_items))
-        .filter(CharacterCombatTurn.id == turn_id)
-        .first()
-    )
-    if not turn:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Turn not found after reload")
-    return _turn_to_summary(turn)
 
 # ── Turns: reorder (must come before /{turn_id} to avoid routing collision) ───
 
@@ -416,9 +404,12 @@ def create_turn(
     db.add(turn)
     db.flush()
     if body.is_primary:
-        _enforce_primary(character_id, body.turn_type, turn.id, db)
+        enforce_primary_turn(
+            db, character_id=character_id, monster_stat_block_id=None,
+            turn_type=body.turn_type, exclude_turn_id=turn.id,
+        )
     db.commit()
-    return _reload_turn(turn.id, db)
+    return get_turn_summary(turn.id, db)
 
 
 @router.put("/turns/{turn_id}", response_model=CharacterTurnSummary)
@@ -436,9 +427,12 @@ def update_turn(
     turn.notes      = body.notes
     turn.sort_order = body.sort_order
     if body.is_primary:
-        _enforce_primary(character_id, body.turn_type, turn.id, db)
+        enforce_primary_turn(
+            db, character_id=character_id, monster_stat_block_id=None,
+            turn_type=body.turn_type, exclude_turn_id=turn.id,
+        )
     db.commit()
-    return _reload_turn(turn.id, db)
+    return get_turn_summary(turn.id, db)
 
 
 @router.delete("/turns/{turn_id}")
@@ -474,6 +468,42 @@ def reorder_line_items(
     db.commit()
     return {"updated": updated}
 
+# ── Line item helpers ─────────────────────────────────────────────────────────
+
+def _line_item_to_summary(li: CharacterCombatTurnLineItem) -> TurnLineItemSummary:
+    return TurnLineItemSummary(
+        id=li.id, name=li.entry_name, dice_notation=li.entry_dice_notation,
+        average_damage=li.entry_average, quantity=li.quantity,
+        is_bonus_action=li.is_bonus_action, notes=li.notes, sort_order=li.sort_order,
+    )
+
+
+def _reload_line_item(item_id: int, db: DBSession) -> TurnLineItemSummary:
+    li = (
+        db.query(CharacterCombatTurnLineItem)
+        .options(selectinload(CharacterCombatTurnLineItem.damage_source))
+        .filter(CharacterCombatTurnLineItem.id == item_id)
+        .first()
+    )
+    if not li:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Line item not found")
+    return _line_item_to_summary(li)
+
+
+def _resolve_line_item_source(
+    turn: CharacterCombatTurn, damage_source_id: int | None, db: DBSession
+) -> DamageSource | None:
+    if damage_source_id is None:
+        return None
+    source = db.query(DamageSource).filter(DamageSource.id == damage_source_id).first()
+    if source is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Damage source not found")
+    try:
+        validate_line_item_owner(turn, source)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc))
+    return source
+
 # ── Line items CRUD ───────────────────────────────────────────────────────────
 
 @router.get("/turns/{turn_id}/items", response_model=list[TurnLineItemSummary])
@@ -486,18 +516,12 @@ def get_line_items(
     _get_turn_or_404(turn_id, character_id, db)
     items = (
         db.query(CharacterCombatTurnLineItem)
+        .options(selectinload(CharacterCombatTurnLineItem.damage_source))
         .filter(CharacterCombatTurnLineItem.turn_id == turn_id)
         .order_by(CharacterCombatTurnLineItem.sort_order, CharacterCombatTurnLineItem.id)
         .all()
     )
-    return [
-        TurnLineItemSummary(
-            id=li.id, name=li.name, dice_notation=li.dice_notation,
-            average_damage=li.average_damage, is_bonus_action=li.is_bonus_action,
-            notes=li.notes, sort_order=li.sort_order,
-        )
-        for li in items
-    ]
+    return [_line_item_to_summary(li) for li in items]
 
 
 @router.post("/turns/{turn_id}/items", response_model=TurnLineItemSummary,
@@ -509,9 +533,12 @@ def create_line_item(
     db: DBSession = Depends(get_db),
     _: User = Depends(get_current_user),
 ) -> TurnLineItemSummary:
-    _get_turn_or_404(turn_id, character_id, db)
+    turn = _get_turn_or_404(turn_id, character_id, db)
+    _resolve_line_item_source(turn, body.damage_source_id, db)
     li = CharacterCombatTurnLineItem(
         turn_id=turn_id,
+        damage_source_id=body.damage_source_id,
+        quantity=body.quantity,
         name=body.name,
         dice_notation=body.dice_notation,
         average_damage=body.average_damage,
@@ -521,12 +548,7 @@ def create_line_item(
     )
     db.add(li)
     db.commit()
-    db.refresh(li)
-    return TurnLineItemSummary(
-        id=li.id, name=li.name, dice_notation=li.dice_notation,
-        average_damage=li.average_damage, is_bonus_action=li.is_bonus_action,
-        notes=li.notes, sort_order=li.sort_order,
-    )
+    return _reload_line_item(li.id, db)
 
 
 @router.put("/turns/{turn_id}/items/{item_id}", response_model=TurnLineItemSummary)
@@ -538,26 +560,24 @@ def update_line_item(
     db: DBSession = Depends(get_db),
     _: User = Depends(get_current_user),
 ) -> TurnLineItemSummary:
-    _get_turn_or_404(turn_id, character_id, db)
+    turn = _get_turn_or_404(turn_id, character_id, db)
+    _resolve_line_item_source(turn, body.damage_source_id, db)
     li = db.query(CharacterCombatTurnLineItem).filter(
         CharacterCombatTurnLineItem.id == item_id,
         CharacterCombatTurnLineItem.turn_id == turn_id,
     ).first()
     if not li:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Line item not found")
-    li.name           = body.name
-    li.dice_notation  = body.dice_notation
-    li.average_damage = body.average_damage
+    li.damage_source_id = body.damage_source_id
+    li.quantity        = body.quantity
+    li.name            = body.name
+    li.dice_notation   = body.dice_notation
+    li.average_damage  = body.average_damage
     li.is_bonus_action = body.is_bonus_action
-    li.notes          = body.notes
-    li.sort_order     = body.sort_order
+    li.notes           = body.notes
+    li.sort_order      = body.sort_order
     db.commit()
-    db.refresh(li)
-    return TurnLineItemSummary(
-        id=li.id, name=li.name, dice_notation=li.dice_notation,
-        average_damage=li.average_damage, is_bonus_action=li.is_bonus_action,
-        notes=li.notes, sort_order=li.sort_order,
-    )
+    return _reload_line_item(li.id, db)
 
 
 @router.delete("/turns/{turn_id}/items/{item_id}")
@@ -578,3 +598,228 @@ def delete_line_item(
     db.delete(li)
     db.commit()
     return {"deleted": True, "id": item_id}
+
+# ── Convert manual entries ────────────────────────────────────────────────────
+
+@router.post("/turns/convert-manual", response_model=ConvertManualResult)
+def convert_manual_entries(
+    character_id: str,
+    db: DBSession = Depends(get_db),
+    _: User = Depends(get_current_user),
+) -> ConvertManualResult:
+    _get_character_or_404(character_id, db)
+    manual_items = (
+        db.query(CharacterCombatTurnLineItem)
+        .join(CharacterCombatTurn, CharacterCombatTurnLineItem.turn_id == CharacterCombatTurn.id)
+        .filter(
+            CharacterCombatTurn.character_id == character_id,
+            CharacterCombatTurnLineItem.damage_source_id.is_(None),
+        )
+        .all()
+    )
+
+    skipped: list[int] = []
+    order: list[str] = []
+    groups: dict[str, list[CharacterCombatTurnLineItem]] = {}
+    for li in manual_items:
+        parsed = parse_dice_notation(li.dice_notation) if li.dice_notation else None
+        if parsed is None:
+            skipped.append(li.id)
+            continue
+        if li.name not in groups:
+            groups[li.name] = []
+            order.append(li.name)
+        groups[li.name].append(li)
+
+    converted: list[int] = []
+    created_sources: list[str] = []
+    for name in order:
+        items = groups[name]
+        source = db.query(DamageSource).filter(
+            DamageSource.character_id == character_id, DamageSource.name == name
+        ).first()
+        if source is None:
+            dice_count, die_size, flat_modifier = parse_dice_notation(items[0].dice_notation)
+            source = DamageSource(
+                character_id=character_id, name=name,
+                damage_dice_count=dice_count, damage_die_size=die_size, flat_modifier=flat_modifier,
+            )
+            db.add(source)
+            db.flush()
+            created_sources.append(name)
+        for li in items:
+            li.damage_source_id = source.id
+            li.quantity = 1
+            li.name = None
+            li.average_damage = None
+            li.dice_notation = None
+            converted.append(li.id)
+
+    db.commit()
+    return ConvertManualResult(converted=converted, skipped=skipped, created_sources=created_sources)
+
+# ── Damage sources ─────────────────────────────────────────────────────────────
+
+def _get_damage_source_or_404(character_id: str, source_id: int, db: DBSession) -> DamageSource:
+    source = db.query(DamageSource).filter(
+        DamageSource.id == source_id,
+        DamageSource.character_id == character_id,
+    ).first()
+    if not source:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Damage source not found")
+    return source
+
+
+def _unique_copy_name(base_name: str, character_id: str, db: DBSession) -> str:
+    candidate = f"{base_name} (copy)"
+    n = 2
+    while db.query(DamageSource).filter(
+        DamageSource.character_id == character_id, DamageSource.name == candidate
+    ).first():
+        candidate = f"{base_name} (copy {n})"
+        n += 1
+    return candidate
+
+
+def _damage_source_usage_turns(source_id: int, db: DBSession) -> list[DamageSourceUsageTurn]:
+    items = (
+        db.query(CharacterCombatTurnLineItem)
+        .options(selectinload(CharacterCombatTurnLineItem.turn))
+        .filter(CharacterCombatTurnLineItem.damage_source_id == source_id)
+        .all()
+    )
+    return [
+        DamageSourceUsageTurn(
+            turn_id=li.turn.id, turn_name=li.turn.name, turn_type=li.turn.turn_type, quantity=li.quantity,
+        )
+        for li in items
+    ]
+
+
+@router.get("/damage-sources", response_model=list[DamageSourceRead])
+def list_damage_sources(
+    character_id: str,
+    db: DBSession = Depends(get_db),
+    _: User = Depends(get_current_user),
+) -> list[DamageSourceRead]:
+    _get_character_or_404(character_id, db)
+    sources = (
+        db.query(DamageSource)
+        .filter(DamageSource.character_id == character_id)
+        .order_by(DamageSource.sort_order, DamageSource.id)
+        .all()
+    )
+    return [DamageSourceRead.model_validate(s) for s in sources]
+
+
+@router.post("/damage-sources", response_model=DamageSourceRead, status_code=status.HTTP_201_CREATED)
+def create_damage_source(
+    character_id: str,
+    body: DamageSourceCreate,
+    db: DBSession = Depends(get_db),
+    _: User = Depends(get_current_user),
+) -> DamageSourceRead:
+    _get_character_or_404(character_id, db)
+    source = DamageSource(character_id=character_id, **body.model_dump())
+    db.add(source)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, f"A damage source named {body.name!r} already exists for this character"
+        )
+    db.refresh(source)
+    return DamageSourceRead.model_validate(source)
+
+
+@router.put("/damage-sources/{source_id}", response_model=DamageSourceRead)
+def update_damage_source(
+    character_id: str,
+    source_id: int,
+    body: DamageSourceUpdate,
+    db: DBSession = Depends(get_db),
+    _: User = Depends(get_current_user),
+) -> DamageSourceRead:
+    source = _get_damage_source_or_404(character_id, source_id, db)
+    for field, value in body.model_dump(exclude_unset=True).items():
+        setattr(source, field, value)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, f"A damage source named {source.name!r} already exists for this character"
+        )
+    db.refresh(source)
+    return DamageSourceRead.model_validate(source)
+
+
+@router.delete("/damage-sources/{source_id}")
+def delete_damage_source(
+    character_id: str,
+    source_id: int,
+    remove_from_turns: bool = False,
+    db: DBSession = Depends(get_db),
+    _: User = Depends(get_current_user),
+) -> dict:
+    source = _get_damage_source_or_404(character_id, source_id, db)
+    usage = _damage_source_usage_turns(source_id, db)
+    if usage and not remove_from_turns:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            detail={
+                "message": "Damage source is in use",
+                "usage": DamageSourceUsageOut(turns=usage, saved_encounters=[]).model_dump(),
+            },
+        )
+    if usage:
+        db.query(CharacterCombatTurnLineItem).filter(
+            CharacterCombatTurnLineItem.damage_source_id == source_id
+        ).delete(synchronize_session=False)
+    db.delete(source)
+    db.commit()
+    return {"deleted": True, "id": source_id}
+
+
+@router.post("/damage-sources/{source_id}/duplicate", response_model=DamageSourceRead,
+             status_code=status.HTTP_201_CREATED)
+def duplicate_damage_source(
+    character_id: str,
+    source_id: int,
+    db: DBSession = Depends(get_db),
+    _: User = Depends(get_current_user),
+) -> DamageSourceRead:
+    source = _get_damage_source_or_404(character_id, source_id, db)
+    copy = DamageSource(
+        character_id=character_id,
+        name=_unique_copy_name(source.name, character_id, db),
+        kind=source.kind,
+        usage_type=source.usage_type,
+        damage_dice_count=source.damage_dice_count,
+        damage_die_size=source.damage_die_size,
+        flat_modifier=source.flat_modifier,
+        average_override=source.average_override,
+        damage_type=source.damage_type,
+        range_text=source.range_text,
+        attack_bonus=source.attack_bonus,
+        save_dc=source.save_dc,
+        save_ability=source.save_ability,
+        notes=source.notes,
+        sort_order=source.sort_order,
+    )
+    db.add(copy)
+    db.commit()
+    db.refresh(copy)
+    return DamageSourceRead.model_validate(copy)
+
+
+@router.get("/damage-sources/{source_id}/usage", response_model=DamageSourceUsageOut)
+def get_damage_source_usage(
+    character_id: str,
+    source_id: int,
+    db: DBSession = Depends(get_db),
+    _: User = Depends(get_current_user),
+) -> DamageSourceUsageOut:
+    _get_damage_source_or_404(character_id, source_id, db)
+    return DamageSourceUsageOut(turns=_damage_source_usage_turns(source_id, db), saved_encounters=[])

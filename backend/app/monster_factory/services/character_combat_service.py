@@ -34,6 +34,7 @@ from ..calculators.auto_turn import (
     AutoTurnTurnInput,
     derive_auto_turn,
 )
+from ..calculators.damage_sources import BreakdownEntry, breakdown_text as compute_breakdown_text
 
 
 # ── Turn summary schemas ──────────────────────────────────────────────────────
@@ -41,7 +42,7 @@ from ..calculators.auto_turn import (
 class TurnLineItemSummary(BaseModel):
     id: int
     name: str              # resolved: source name when source-backed, else the row's own name
-    dice_notation: str | None
+    dice_notation: str | None  # resolved: source dice notation when source-backed, else the row's own
     average_damage: float  # resolved: source average when source-backed, else the row's own average
     quantity: int = 1
     is_bonus_action: bool
@@ -57,7 +58,8 @@ class CharacterTurnSummary(BaseModel):
     notes: str | None
     sort_order: int
     line_items: list[TurnLineItemSummary]
-    turn_total: float   # sum of line_item.average_damage
+    turn_total: float   # sum of line_item.entry_subtotal
+    breakdown_text: str
 
 
 # ── Party summary dataclass ───────────────────────────────────────────────────
@@ -114,6 +116,38 @@ def _sum_primary_turn(
 
 # ── Public functions ──────────────────────────────────────────────────────────
 
+def _build_turn_summary(turn: CharacterCombatTurn) -> CharacterTurnSummary:
+    items = sorted(turn.line_items, key=lambda li: (li.sort_order, li.id))
+    line_items = [
+        TurnLineItemSummary(
+            id=li.id,
+            name=li.entry_name,
+            dice_notation=li.entry_dice_notation,
+            average_damage=li.entry_average,
+            quantity=li.quantity,
+            is_bonus_action=li.is_bonus_action,
+            notes=li.notes,
+            sort_order=li.sort_order,
+        )
+        for li in items
+    ]
+    breakdown_entries = [
+        BreakdownEntry(name=li.entry_name, average=li.entry_average, quantity=li.quantity)
+        for li in items
+    ]
+    return CharacterTurnSummary(
+        id=turn.id,
+        name=turn.name,
+        turn_type=turn.turn_type,
+        is_primary=turn.is_primary,
+        notes=turn.notes,
+        sort_order=turn.sort_order,
+        line_items=line_items,
+        turn_total=sum(li.entry_subtotal for li in items),
+        breakdown_text=compute_breakdown_text(breakdown_entries),
+    )
+
+
 def get_character_turns(
     character_id: str,
     db: DBSession,
@@ -126,32 +160,25 @@ def get_character_turns(
         .order_by(CharacterCombatTurn.sort_order, CharacterCombatTurn.id)
         .all()
     )
-    result: list[CharacterTurnSummary] = []
-    for turn in turns:
-        items = sorted(turn.line_items, key=lambda li: (li.sort_order, li.id))
-        result.append(CharacterTurnSummary(
-            id=turn.id,
-            name=turn.name,
-            turn_type=turn.turn_type,
-            is_primary=turn.is_primary,
-            notes=turn.notes,
-            sort_order=turn.sort_order,
-            line_items=[
-                TurnLineItemSummary(
-                    id=li.id,
-                    name=li.entry_name,
-                    dice_notation=li.dice_notation,
-                    average_damage=li.entry_average,
-                    quantity=li.quantity,
-                    is_bonus_action=li.is_bonus_action,
-                    notes=li.notes,
-                    sort_order=li.sort_order,
-                )
-                for li in items
-            ],
-            turn_total=sum(li.entry_subtotal for li in items),
-        ))
-    return result
+    return [_build_turn_summary(turn) for turn in turns]
+
+
+def get_turn_summary(turn_id: int, db: DBSession) -> CharacterTurnSummary:
+    """Reload a single turn (either owner) with resolved line-item values.
+
+    Callers must verify ownership themselves before calling this -- it loads
+    by id only, matching how combat.py and the monster turn endpoints already
+    load-then-verify via their own _get_turn_or_404 helpers.
+    """
+    turn = (
+        db.query(CharacterCombatTurn)
+        .options(selectinload(CharacterCombatTurn.line_items))
+        .filter(CharacterCombatTurn.id == turn_id)
+        .first()
+    )
+    if turn is None:
+        raise ValueError(f"Turn not found: {turn_id!r}")
+    return _build_turn_summary(turn)
 
 
 def load_character_combat_profile(

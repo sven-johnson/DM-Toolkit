@@ -5,6 +5,7 @@ from app.monster_factory.calculators.damage_sources import (
     breakdown_text,
     entry_subtotal,
     format_dice_notation,
+    parse_dice_notation,
     source_average,
     turn_total,
 )
@@ -72,3 +73,36 @@ def test_breakdown_text_toms_turn():
         BreakdownEntry(name="Offhand", average=6.5, quantity=1),
     ]
     assert breakdown_text(entries) == "2 x Dagger (6.5) + Sneak Attack (10.5) + Offhand (6.5) = 30.0"
+
+
+# ── parse_dice_notation ───────────────────────────────────────────────────────
+
+def test_parse_dice_notation_plain():
+    assert parse_dice_notation("5d10") == (5, 10, 0)
+
+
+def test_parse_dice_notation_positive_modifier():
+    assert parse_dice_notation("3d8+3") == (3, 8, 3)
+
+
+def test_parse_dice_notation_negative_modifier():
+    assert parse_dice_notation("2d6-1") == (2, 6, -1)
+
+
+def test_parse_dice_notation_flat_only():
+    assert parse_dice_notation("5") == (0, 6, 5)
+
+
+def test_parse_dice_notation_whitespace_is_trimmed():
+    assert parse_dice_notation("  3d8+3  ") == (3, 8, 3)
+
+
+def test_parse_dice_notation_unparseable_returns_none():
+    assert parse_dice_notation("see notes") is None
+    assert parse_dice_notation("") is None
+
+
+def test_parse_dice_notation_round_trips_with_format_dice_notation():
+    for count, size, modifier in [(2, 8, 3), (1, 8, 0), (3, 6, -1)]:
+        notation = format_dice_notation(count, size, modifier)
+        assert parse_dice_notation(notation) == (count, size, modifier)

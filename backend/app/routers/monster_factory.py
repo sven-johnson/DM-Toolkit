@@ -3,16 +3,20 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from ..database import get_db
 from ..models import (
     AbilityFlavor,
     ActionEconomySettings,
+    CharacterCombatTurn,
+    CharacterCombatTurnLineItem,
     CombatDifficultyPreset,
     CombatDurationSettings,
     CombatRoleArchetype,
     CreatureArchetype,
+    DamageSource,
     EncounterTemplate,
     EncounterTemplateSlot,
     GMProfile,
@@ -54,6 +58,15 @@ from ..monster_factory.calculators.encounter_orchestrator import (
 )
 from ..monster_factory.calculators.party_profile import PartyMember
 from ..monster_factory.export.dndbeyond import DnDBeyondExport, generate_dndbeyond_export
+from ..monster_factory.services.character_combat_service import (
+    CharacterTurnSummary,
+    TurnLineItemSummary,
+    enforce_primary_turn,
+    get_turn_summary,
+    validate_line_item_owner,
+)
+from ..routers.combat import LineItemIn, ReorderItem, TurnIn
+from ..schemas import DamageSourceCreate, DamageSourceRead, DamageSourceUpdate, DamageSourceUsageOut, DamageSourceUsageTurn, DamageSourceUsageEncounter
 
 
 # ── Request schemas for new endpoints ─────────────────────────────────────────
@@ -753,6 +766,388 @@ def delete_monster_template(template_id: str, db: Session = Depends(get_db)) -> 
     db.delete(template)
     db.commit()
     return Response(status_code=204)
+
+
+# ── Monster damage sources (Combat Planner rework Task 3.1) ──────────────────
+
+def _get_monster_damage_source_or_404(monster_id: str, source_id: int, db: Session):
+    source = db.query(DamageSource).filter(
+        DamageSource.id == source_id,
+        DamageSource.monster_stat_block_id == monster_id,
+    ).first()
+    if not source:
+        return None, _mf_error(404, "DAMAGE_SOURCE_NOT_FOUND", f"Damage source {source_id!r} not found")
+    return source, None
+
+
+def _unique_monster_copy_name(base_name: str, monster_id: str, db: Session) -> str:
+    candidate = f"{base_name} (copy)"
+    n = 2
+    while db.query(DamageSource).filter(
+        DamageSource.monster_stat_block_id == monster_id, DamageSource.name == candidate
+    ).first():
+        candidate = f"{base_name} (copy {n})"
+        n += 1
+    return candidate
+
+
+def _monster_damage_source_usage(source_id: int, monster_id: str, db: Session) -> DamageSourceUsageOut:
+    items = (
+        db.query(CharacterCombatTurnLineItem)
+        .options(selectinload(CharacterCombatTurnLineItem.turn))
+        .filter(CharacterCombatTurnLineItem.damage_source_id == source_id)
+        .all()
+    )
+    turns = [
+        DamageSourceUsageTurn(
+            turn_id=li.turn.id, turn_name=li.turn.name, turn_type=li.turn.turn_type, quantity=li.quantity,
+        )
+        for li in items
+    ]
+    encounters = (
+        db.query(SavedEncounter)
+        .join(SavedEncounterMonster, SavedEncounterMonster.saved_encounter_id == SavedEncounter.id)
+        .filter(SavedEncounterMonster.monster_stat_block_id == monster_id)
+        .distinct()
+        .all()
+    )
+    saved_encounters = [DamageSourceUsageEncounter(encounter_id=e.id, name=e.name) for e in encounters]
+    return DamageSourceUsageOut(turns=turns, saved_encounters=saved_encounters)
+
+
+@router.get("/monsters/{monster_id}/damage-sources", response_model=list[DamageSourceRead])
+def list_monster_damage_sources(monster_id: str, db: Session = Depends(get_db)):
+    if not db.query(MonsterStatBlock).filter(MonsterStatBlock.id == monster_id).first():
+        return _mf_error(404, "MONSTER_NOT_FOUND", f"Monster {monster_id!r} not found")
+    sources = (
+        db.query(DamageSource)
+        .filter(DamageSource.monster_stat_block_id == monster_id)
+        .order_by(DamageSource.sort_order, DamageSource.id)
+        .all()
+    )
+    return [DamageSourceRead.model_validate(s) for s in sources]
+
+
+@router.post("/monsters/{monster_id}/damage-sources", response_model=DamageSourceRead, status_code=201)
+def create_monster_damage_source(monster_id: str, body: DamageSourceCreate, db: Session = Depends(get_db)):
+    monster = db.query(MonsterStatBlock).filter(MonsterStatBlock.id == monster_id).first()
+    if not monster:
+        return _mf_error(404, "MONSTER_NOT_FOUND", f"Monster {monster_id!r} not found")
+    source = DamageSource(monster_stat_block_id=monster_id, **body.model_dump())
+    db.add(source)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return _mf_error(409, "DAMAGE_SOURCE_NAME_CONFLICT",
+                         f"A damage source named {body.name!r} already exists for this monster")
+    db.refresh(source)
+    return DamageSourceRead.model_validate(source)
+
+
+@router.put("/monsters/{monster_id}/damage-sources/{source_id}", response_model=DamageSourceRead)
+def update_monster_damage_source(
+    monster_id: str, source_id: int, body: DamageSourceUpdate, db: Session = Depends(get_db)
+):
+    source, error = _get_monster_damage_source_or_404(monster_id, source_id, db)
+    if error:
+        return error
+    for field, value in body.model_dump(exclude_unset=True).items():
+        setattr(source, field, value)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return _mf_error(409, "DAMAGE_SOURCE_NAME_CONFLICT",
+                         f"A damage source named {source.name!r} already exists for this monster")
+    db.refresh(source)
+    return DamageSourceRead.model_validate(source)
+
+
+@router.delete("/monsters/{monster_id}/damage-sources/{source_id}")
+def delete_monster_damage_source(
+    monster_id: str, source_id: int, remove_from_turns: bool = False, db: Session = Depends(get_db)
+):
+    source, error = _get_monster_damage_source_or_404(monster_id, source_id, db)
+    if error:
+        return error
+    usage = _monster_damage_source_usage(source_id, monster_id, db)
+    if usage.turns and not remove_from_turns:
+        return JSONResponse(
+            status_code=409,
+            content={"error": "DAMAGE_SOURCE_IN_USE", "detail": "Damage source is in use", "usage": usage.model_dump()},
+        )
+    if usage.turns:
+        db.query(CharacterCombatTurnLineItem).filter(
+            CharacterCombatTurnLineItem.damage_source_id == source_id
+        ).delete(synchronize_session=False)
+    db.delete(source)
+    db.commit()
+    return {"deleted": True, "id": source_id}
+
+
+@router.post("/monsters/{monster_id}/damage-sources/{source_id}/duplicate",
+             response_model=DamageSourceRead, status_code=201)
+def duplicate_monster_damage_source(monster_id: str, source_id: int, db: Session = Depends(get_db)):
+    source, error = _get_monster_damage_source_or_404(monster_id, source_id, db)
+    if error:
+        return error
+    copy = DamageSource(
+        monster_stat_block_id=monster_id,
+        name=_unique_monster_copy_name(source.name, monster_id, db),
+        kind=source.kind,
+        usage_type=source.usage_type,
+        damage_dice_count=source.damage_dice_count,
+        damage_die_size=source.damage_die_size,
+        flat_modifier=source.flat_modifier,
+        average_override=source.average_override,
+        damage_type=source.damage_type,
+        range_text=source.range_text,
+        attack_bonus=source.attack_bonus,
+        save_dc=source.save_dc,
+        save_ability=source.save_ability,
+        notes=source.notes,
+        sort_order=source.sort_order,
+    )
+    db.add(copy)
+    db.commit()
+    db.refresh(copy)
+    return DamageSourceRead.model_validate(copy)
+
+
+@router.get("/monsters/{monster_id}/damage-sources/{source_id}/usage", response_model=DamageSourceUsageOut)
+def get_monster_damage_source_usage(monster_id: str, source_id: int, db: Session = Depends(get_db)):
+    source, error = _get_monster_damage_source_or_404(monster_id, source_id, db)
+    if error:
+        return error
+    return _monster_damage_source_usage(source_id, monster_id, db)
+
+
+# ── Monster turns and line items (Combat Planner rework Task 3.1) ────────────
+
+def _get_monster_turn_or_404(turn_id: int, monster_id: str, db: Session):
+    turn = db.query(CharacterCombatTurn).filter(
+        CharacterCombatTurn.id == turn_id,
+        CharacterCombatTurn.monster_stat_block_id == monster_id,
+    ).first()
+    if not turn:
+        return None, _mf_error(404, "TURN_NOT_FOUND", f"Turn {turn_id!r} not found")
+    return turn, None
+
+
+def _reload_monster_line_item(item_id: int, db: Session) -> TurnLineItemSummary:
+    li = (
+        db.query(CharacterCombatTurnLineItem)
+        .options(selectinload(CharacterCombatTurnLineItem.damage_source))
+        .filter(CharacterCombatTurnLineItem.id == item_id)
+        .first()
+    )
+    return TurnLineItemSummary(
+        id=li.id, name=li.entry_name, dice_notation=li.entry_dice_notation,
+        average_damage=li.entry_average, quantity=li.quantity,
+        is_bonus_action=li.is_bonus_action, notes=li.notes, sort_order=li.sort_order,
+    )
+
+
+# Reorder routes registered before the parameterized /{turn_id} routes --
+# same routing-collision avoidance as combat.py's identical pattern.
+
+@router.put("/monsters/{monster_id}/turns/reorder")
+def reorder_monster_turns(monster_id: str, body: list[ReorderItem], db: Session = Depends(get_db)):
+    if not db.query(MonsterStatBlock).filter(MonsterStatBlock.id == monster_id).first():
+        return _mf_error(404, "MONSTER_NOT_FOUND", f"Monster {monster_id!r} not found")
+    updated = 0
+    for item in body:
+        rows = db.query(CharacterCombatTurn).filter(
+            CharacterCombatTurn.id == item.id,
+            CharacterCombatTurn.monster_stat_block_id == monster_id,
+        ).update({"sort_order": item.sort_order}, synchronize_session=False)
+        updated += rows
+    db.commit()
+    return {"updated": updated}
+
+
+@router.get("/monsters/{monster_id}/turns", response_model=list[CharacterTurnSummary])
+def get_monster_turns(monster_id: str, db: Session = Depends(get_db)):
+    if not db.query(MonsterStatBlock).filter(MonsterStatBlock.id == monster_id).first():
+        return _mf_error(404, "MONSTER_NOT_FOUND", f"Monster {monster_id!r} not found")
+    turns = (
+        db.query(CharacterCombatTurn)
+        .options(selectinload(CharacterCombatTurn.line_items))
+        .filter(CharacterCombatTurn.monster_stat_block_id == monster_id)
+        .order_by(CharacterCombatTurn.sort_order, CharacterCombatTurn.id)
+        .all()
+    )
+    return [get_turn_summary(t.id, db) for t in turns]
+
+
+@router.post("/monsters/{monster_id}/turns", response_model=CharacterTurnSummary, status_code=201)
+def create_monster_turn(monster_id: str, body: TurnIn, db: Session = Depends(get_db)):
+    monster = db.query(MonsterStatBlock).filter(MonsterStatBlock.id == monster_id).first()
+    if not monster:
+        return _mf_error(404, "MONSTER_NOT_FOUND", f"Monster {monster_id!r} not found")
+    turn = CharacterCombatTurn(
+        monster_stat_block_id=monster_id,
+        name=body.name,
+        turn_type=body.turn_type,
+        is_primary=body.is_primary,
+        notes=body.notes,
+        sort_order=body.sort_order,
+    )
+    db.add(turn)
+    db.flush()
+    if body.is_primary:
+        enforce_primary_turn(
+            db, character_id=None, monster_stat_block_id=monster_id,
+            turn_type=body.turn_type, exclude_turn_id=turn.id,
+        )
+    db.commit()
+    return get_turn_summary(turn.id, db)
+
+
+@router.put("/monsters/{monster_id}/turns/{turn_id}", response_model=CharacterTurnSummary)
+def update_monster_turn(monster_id: str, turn_id: int, body: TurnIn, db: Session = Depends(get_db)):
+    turn, error = _get_monster_turn_or_404(turn_id, monster_id, db)
+    if error:
+        return error
+    turn.name       = body.name
+    turn.turn_type  = body.turn_type
+    turn.is_primary = body.is_primary
+    turn.notes      = body.notes
+    turn.sort_order = body.sort_order
+    if body.is_primary:
+        enforce_primary_turn(
+            db, character_id=None, monster_stat_block_id=monster_id,
+            turn_type=body.turn_type, exclude_turn_id=turn.id,
+        )
+    db.commit()
+    return get_turn_summary(turn.id, db)
+
+
+@router.delete("/monsters/{monster_id}/turns/{turn_id}")
+def delete_monster_turn(monster_id: str, turn_id: int, db: Session = Depends(get_db)):
+    turn, error = _get_monster_turn_or_404(turn_id, monster_id, db)
+    if error:
+        return error
+    db.delete(turn)
+    db.commit()
+    return {"deleted": True, "id": turn_id}
+
+
+@router.put("/monsters/{monster_id}/turns/{turn_id}/items/reorder")
+def reorder_monster_line_items(monster_id: str, turn_id: int, body: list[ReorderItem], db: Session = Depends(get_db)):
+    turn, error = _get_monster_turn_or_404(turn_id, monster_id, db)
+    if error:
+        return error
+    updated = 0
+    for item in body:
+        rows = db.query(CharacterCombatTurnLineItem).filter(
+            CharacterCombatTurnLineItem.id == item.id,
+            CharacterCombatTurnLineItem.turn_id == turn_id,
+        ).update({"sort_order": item.sort_order}, synchronize_session=False)
+        updated += rows
+    db.commit()
+    return {"updated": updated}
+
+
+@router.get("/monsters/{monster_id}/turns/{turn_id}/items", response_model=list[TurnLineItemSummary])
+def get_monster_line_items(monster_id: str, turn_id: int, db: Session = Depends(get_db)):
+    turn, error = _get_monster_turn_or_404(turn_id, monster_id, db)
+    if error:
+        return error
+    items = (
+        db.query(CharacterCombatTurnLineItem)
+        .options(selectinload(CharacterCombatTurnLineItem.damage_source))
+        .filter(CharacterCombatTurnLineItem.turn_id == turn_id)
+        .order_by(CharacterCombatTurnLineItem.sort_order, CharacterCombatTurnLineItem.id)
+        .all()
+    )
+    return [
+        TurnLineItemSummary(
+            id=li.id, name=li.entry_name, dice_notation=li.entry_dice_notation,
+            average_damage=li.entry_average, quantity=li.quantity,
+            is_bonus_action=li.is_bonus_action, notes=li.notes, sort_order=li.sort_order,
+        )
+        for li in items
+    ]
+
+
+@router.post("/monsters/{monster_id}/turns/{turn_id}/items", response_model=TurnLineItemSummary, status_code=201)
+def create_monster_line_item(monster_id: str, turn_id: int, body: LineItemIn, db: Session = Depends(get_db)):
+    turn, error = _get_monster_turn_or_404(turn_id, monster_id, db)
+    if error:
+        return error
+    if body.damage_source_id is not None:
+        source = db.query(DamageSource).filter(DamageSource.id == body.damage_source_id).first()
+        if source is None:
+            return _mf_error(404, "DAMAGE_SOURCE_NOT_FOUND", "Damage source not found")
+        try:
+            validate_line_item_owner(turn, source)
+        except ValueError as exc:
+            return _mf_error(400, "DAMAGE_SOURCE_WRONG_OWNER", str(exc))
+    li = CharacterCombatTurnLineItem(
+        turn_id=turn_id,
+        damage_source_id=body.damage_source_id,
+        quantity=body.quantity,
+        name=body.name,
+        dice_notation=body.dice_notation,
+        average_damage=body.average_damage,
+        is_bonus_action=body.is_bonus_action,
+        notes=body.notes,
+        sort_order=body.sort_order,
+    )
+    db.add(li)
+    db.commit()
+    return _reload_monster_line_item(li.id, db)
+
+
+@router.put("/monsters/{monster_id}/turns/{turn_id}/items/{item_id}", response_model=TurnLineItemSummary)
+def update_monster_line_item(
+    monster_id: str, turn_id: int, item_id: int, body: LineItemIn, db: Session = Depends(get_db)
+):
+    turn, error = _get_monster_turn_or_404(turn_id, monster_id, db)
+    if error:
+        return error
+    if body.damage_source_id is not None:
+        source = db.query(DamageSource).filter(DamageSource.id == body.damage_source_id).first()
+        if source is None:
+            return _mf_error(404, "DAMAGE_SOURCE_NOT_FOUND", "Damage source not found")
+        try:
+            validate_line_item_owner(turn, source)
+        except ValueError as exc:
+            return _mf_error(400, "DAMAGE_SOURCE_WRONG_OWNER", str(exc))
+    li = db.query(CharacterCombatTurnLineItem).filter(
+        CharacterCombatTurnLineItem.id == item_id,
+        CharacterCombatTurnLineItem.turn_id == turn_id,
+    ).first()
+    if not li:
+        return _mf_error(404, "LINE_ITEM_NOT_FOUND", f"Line item {item_id!r} not found")
+    li.damage_source_id = body.damage_source_id
+    li.quantity        = body.quantity
+    li.name            = body.name
+    li.dice_notation   = body.dice_notation
+    li.average_damage  = body.average_damage
+    li.is_bonus_action = body.is_bonus_action
+    li.notes           = body.notes
+    li.sort_order      = body.sort_order
+    db.commit()
+    return _reload_monster_line_item(li.id, db)
+
+
+@router.delete("/monsters/{monster_id}/turns/{turn_id}/items/{item_id}")
+def delete_monster_line_item(monster_id: str, turn_id: int, item_id: int, db: Session = Depends(get_db)):
+    turn, error = _get_monster_turn_or_404(turn_id, monster_id, db)
+    if error:
+        return error
+    li = db.query(CharacterCombatTurnLineItem).filter(
+        CharacterCombatTurnLineItem.id == item_id,
+        CharacterCombatTurnLineItem.turn_id == turn_id,
+    ).first()
+    if not li:
+        return _mf_error(404, "LINE_ITEM_NOT_FOUND", f"Line item {item_id!r} not found")
+    db.delete(li)
+    db.commit()
+    return {"deleted": True, "id": item_id}
 
 
 # ── Private helpers ───────────────────────────────────────────────────────────

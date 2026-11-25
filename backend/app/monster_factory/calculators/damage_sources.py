@@ -5,7 +5,34 @@ system layer (backend/app/rule_systems/) since it is die-specific.
 """
 from __future__ import annotations
 
+import re
+
 from pydantic import BaseModel
+
+_DICE_NOTATION_RE = re.compile(r"^(\d+)d(\d+)([+-]\d+)?$", re.IGNORECASE)
+_FLAT_RE = re.compile(r"^(-?\d+)$")
+
+
+def parse_dice_notation(text: str) -> tuple[int, int, int] | None:
+    """Inverse of format_dice_notation: "3d8+3" -> (3, 8, 3). Returns None when
+    text isn't a recognizable dice notation string.
+
+    A flat-only string (no "d", e.g. "5") has no real die size -- 6 is used as
+    a placeholder so the result still satisfies DamageSource's die_size CHECK
+    constraint (BETWEEN 1 AND 100), since dice_count=0 makes the die size
+    irrelevant to the computed average either way.
+    """
+    text = text.strip()
+    match = _DICE_NOTATION_RE.match(text)
+    if match:
+        dice_count = int(match.group(1))
+        die_size = int(match.group(2))
+        flat_modifier = int(match.group(3)) if match.group(3) else 0
+        return dice_count, die_size, flat_modifier
+    flat_match = _FLAT_RE.match(text)
+    if flat_match:
+        return 0, 6, int(flat_match.group(1))
+    return None
 
 
 def source_average(

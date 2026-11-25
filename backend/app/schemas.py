@@ -807,8 +807,12 @@ class StorylineImportResult(BaseModel):
 
 
 class DamageSourceCreate(BaseModel):
-    character_id: Optional[str] = None
-    monster_stat_block_id: Optional[str] = None
+    """Body for the nested create endpoints (character- or monster-owned).
+
+    The owner (character_id / monster_stat_block_id) comes from the URL path,
+    not the body -- there is exactly one owning route per source.
+    """
+
     name: str
     kind: Optional[str] = None
     usage_type: str = "at_will"
@@ -823,12 +827,6 @@ class DamageSourceCreate(BaseModel):
     save_ability: Optional[str] = None
     notes: Optional[str] = None
     sort_order: int = 0
-
-    @model_validator(mode="after")
-    def _check_one_owner(self) -> "DamageSourceCreate":
-        if (self.character_id is None) == (self.monster_stat_block_id is None):
-            raise ValueError("Exactly one of character_id or monster_stat_block_id must be set")
-        return self
 
 
 class DamageSourceUpdate(BaseModel):
@@ -872,3 +870,27 @@ class DamageSourceRead(BaseModel):
     updated_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class DamageSourceUsageTurn(BaseModel):
+    turn_id: int
+    turn_name: str
+    turn_type: str
+    quantity: int
+
+
+class DamageSourceUsageEncounter(BaseModel):
+    encounter_id: str
+    name: str
+
+
+class DamageSourceUsageOut(BaseModel):
+    """Everything referencing a damage source (Task 3.1).
+
+    saved_encounters is always empty for character-owned sources -- a saved
+    encounter only stores monster_stat_block_id, with no per-encounter turn
+    pinning, so it only applies to monster-owned sources.
+    """
+
+    turns: list[DamageSourceUsageTurn]
+    saved_encounters: list[DamageSourceUsageEncounter] = []

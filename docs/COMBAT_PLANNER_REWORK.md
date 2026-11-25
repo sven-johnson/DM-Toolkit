@@ -755,7 +755,7 @@ Do not write any code until I approve the plan.
 
 ### Task 3.1 - Damage Source and Turn Endpoints
 
-**Status:** [ ] Not started
+**Status:** [x] Complete
 
 **Depends on:** Tasks 1.2, 2.1 complete
 
@@ -809,13 +809,13 @@ Do not write any code until I approve the plan.
 ```
 
 **Completion Criteria:**
-- [ ] Character and monster damage source CRUD, duplicate, and usage endpoints work
-- [ ] In-use delete returns 409 with usage, remove_from_turns override works
-- [ ] Turn entries accept source-backed and manual forms and return resolved values
-- [ ] Monster turn endpoints implemented
-- [ ] convert-manual creates, dedupes, relinks, and reports skipped entries
-- [ ] Ownership validated on all nested routes
-- [ ] Tests pass
+- [x] Character and monster damage source CRUD, duplicate, and usage endpoints work
+- [x] In-use delete returns 409 with usage, remove_from_turns override works
+- [x] Turn entries accept source-backed and manual forms and return resolved values
+- [x] Monster turn endpoints implemented
+- [x] convert-manual creates, dedupes, relinks, and reports skipped entries
+- [x] Ownership validated on all nested routes
+- [x] Tests pass
 
 ---
 
