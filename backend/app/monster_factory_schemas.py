@@ -2,10 +2,12 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
+from .monster_factory.calculators.budget import TallyResult
+from .monster_factory.calculators.resolve_monster import ResolvedMonster
 from .monster_factory.services.character_combat_service import CharacterTurnSummary
 from .schemas import DamageSourceRead
 
@@ -373,6 +375,13 @@ class SavedEncounterOut(BaseModel):
     created_at: datetime
     encounter_monsters: list[SavedEncounterMonsterOut]
 
+    # Populated explicitly by the router (never from ORM attributes -- these
+    # are always computed server side, Combat Planner rework Task 3.3). The
+    # defaults only exist so model_validate(encounter, from_attributes=True)
+    # succeeds before that explicit override is applied.
+    resolved_entries: dict[str, ResolvedMonster] = Field(default_factory=dict)
+    tally: TallyResult | None = None
+
     @computed_field
     @property
     def total_monster_count(self) -> int:
@@ -454,3 +463,23 @@ class MonsterLibraryDetailOut(MonsterStatBlockOut):
     damage_sources: list[DamageSourceRead]
     primary_turn: CharacterTurnSummary | None
     derived_actions_text: str
+
+
+# ── Name Suggestions (Combat Planner rework Task 3.3; model from Task 1.5) ────
+
+class NameSuggestionCreate(BaseModel):
+    kind: Literal["monster", "damage_source"]
+    name: str
+    gm_profile_id: str
+    tags: list[str] = Field(default_factory=list)
+
+
+class NameSuggestionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: str
+    kind: str
+    name: str
+    tags: list[str] | None
+    gm_profile_id: str | None
+    is_custom: bool
+    created_at: datetime

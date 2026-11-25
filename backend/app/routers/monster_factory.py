@@ -1,9 +1,12 @@
 import os
 import uuid
 
+from decimal import Decimal
+from typing import Literal
+
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -27,6 +30,7 @@ from ..models import (
     LethalitySettings,
     MinionSettings,
     MonsterStatBlock,
+    NameSuggestion,
     SavingThrowSettings,
     SavedEncounter,
     SavedEncounterMonster,
@@ -35,6 +39,8 @@ from ..models import (
 from ..monster_factory_schemas import (
     AbilityFlavorCreate,
     AbilityFlavorOut,
+    CombatDifficultyPresetIn,
+    CombatDifficultyPresetOut,
     CombatRoleArchetypeOut,
     CreatureArchetypeOut,
     EncounterTemplateOut,
@@ -46,6 +52,8 @@ from ..monster_factory_schemas import (
     MonsterLibraryDetailOut,
     MonsterLibraryUpdate,
     MonsterStatBlockOut,
+    NameSuggestionCreate,
+    NameSuggestionOut,
     PagedEncountersOut,
     PagedTemplatesOut,
     PresetOut,
@@ -67,7 +75,9 @@ from ..monster_factory.calculators.encounter_orchestrator import (
     generate_encounter,
     rebalance_encounter,
 )
+from ..monster_factory.calculators.budget import TallyResult
 from ..monster_factory.calculators.party_profile import PartyMember
+from ..monster_factory.calculators.quickstart import DraftMonsterSlot, DraftPlannedCombat, PresetInput, SlotOverride
 from ..monster_factory.export.dndbeyond import DnDBeyondExport, generate_dndbeyond_export
 from ..monster_factory.services.character_combat_service import (
     CharacterTurnSummary,
@@ -75,6 +85,19 @@ from ..monster_factory.services.character_combat_service import (
     enforce_primary_turn,
     get_turn_summary,
     validate_line_item_owner,
+)
+from ..monster_factory.services.monster_copy_service import copy_monster_stat_block
+from ..monster_factory.services.planned_combat_service import (
+    ENCOUNTER_LOAD,
+    QuickstartRequest,
+    apply_preset as _apply_preset_values,
+    build_quickstart_draft_for_request,
+    compute_encounter_tally,
+    distribute_remainder as _distribute_remainder,
+    duplicate_encounter as _duplicate_encounter,
+    refresh_party as _refresh_party,
+    resolve_encounter_entries,
+    save_as_template as _save_as_template,
 )
 from ..routers.combat import LineItemIn, ReorderItem, TurnIn
 from ..schemas import DamageSourceCreate, DamageSourceRead, DamageSourceUpdate, DamageSourceUsageOut, DamageSourceUsageTurn, DamageSourceUsageEncounter
@@ -100,9 +123,109 @@ class RebalanceEncounterIn(BaseModel):
 
 
 class SaveEncounterIn(BaseModel):
-    encounter: GeneratedEncounter
+    """Create a planned combat. Exactly one of three shapes:
+    - encounter: the legacy wizard's full GeneratedEncounter output.
+    - draft: a DraftPlannedCombat from POST /quickstart, persisted as-is.
+    - neither: a blank combat with no entries, filled in afterward via the
+      /entries endpoints.
+    """
+
+    encounter: GeneratedEncounter | None = None
+    draft: DraftPlannedCombat | None = None
     name: str
     gm_profile_id: str | None = None
+    campaign_id: str | None = None
+    preset_id: str | None = None
+
+    @model_validator(mode="after")
+    def _check_shape(self) -> "SaveEncounterIn":
+        if self.encounter is not None and self.draft is not None:
+            raise ValueError("Provide at most one of encounter or draft, not both")
+        return self
+
+
+class EncounterUpdateIn(BaseModel):
+    name: str | None = None
+    notes: str | None = None
+    status: str | None = None
+    nova_rounds: Decimal | None = Field(None, gt=0)
+    sustained_rounds: Decimal | None = Field(None, gt=0)
+    tpk_rounds: Decimal | None = Field(None, gt=0)
+    target_player_hit_pct: int | None = Field(None, ge=5, le=95)
+    target_monster_hit_pct: int | None = Field(None, ge=5, le=95)
+    baseline_ac: int | None = None
+    model_adjustments: dict | None = None
+
+
+class ApplyPresetIn(BaseModel):
+    preset_id: str
+
+
+class DistributeRemainderIn(BaseModel):
+    mode: Literal["even", "proportional"]
+
+
+class SaveAsTemplateIn(BaseModel):
+    name: str
+    description: str | None = None
+
+
+class EncounterEntryIn(BaseModel):
+    """Either an existing library monster (monster_stat_block_id) or an inline
+    combat-local monster, matching the MonsterLibraryCreate field set."""
+
+    monster_stat_block_id: str | None = None
+    inline_monster: MonsterLibraryCreate | None = None
+    count: int = Field(1, ge=1)
+    hp_each: int | None = None
+    ac_override: int | None = None
+    attack_bonus_override: int | None = None
+    name_override: str | None = None
+    damage_override: float | None = None
+    hp_locked: bool = False
+    notes: str | None = None
+
+    @model_validator(mode="after")
+    def _check_shape(self) -> "EncounterEntryIn":
+        if (self.monster_stat_block_id is None) == (self.inline_monster is None):
+            raise ValueError("Provide exactly one of monster_stat_block_id or inline_monster")
+        return self
+
+
+class EncounterEntryUpdateIn(BaseModel):
+    count: int | None = Field(None, ge=1)
+    hp_each: int | None = None
+    ac_override: int | None = None
+    attack_bonus_override: int | None = None
+    name_override: str | None = None
+    damage_override: float | None = None
+    hp_locked: bool | None = None
+    notes: str | None = None
+
+
+class EncounterEntryReorderItem(BaseModel):
+    id: str
+    sort_order: int
+
+
+class EntryWriteOut(BaseModel):
+    entry: SavedEncounterMonsterOut | None = None
+    tally: TallyResult
+
+
+class QuickstartIn(BaseModel):
+    template_id: str
+    campaign_id: str
+    gm_profile_id: str
+    preset_id: str | None = None
+    preset: PresetInput | None = None
+    slot_overrides: dict[str, SlotOverride] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _check_shape(self) -> "QuickstartIn":
+        if (self.preset_id is None) == (self.preset is None):
+            raise ValueError("Provide exactly one of preset_id or preset")
+        return self
 
 
 class SaveMonsterTemplateIn(BaseModel):
@@ -445,6 +568,59 @@ def _do_create_profile(db: Session, body: GMProfileCreate) -> GMProfile:
     return _get_profile_or_404(db, profile_id)
 
 
+# ── Combat Difficulty Presets (Combat Planner rework Task 3.3) ───────────────
+
+def _get_preset_or_404(db: Session, profile_id: str, preset_id: str) -> CombatDifficultyPreset:
+    preset = db.query(CombatDifficultyPreset).filter(
+        CombatDifficultyPreset.id == preset_id,
+        CombatDifficultyPreset.gm_profile_id == profile_id,
+    ).first()
+    if not preset:
+        raise HTTPException(status_code=404, detail="Preset not found")
+    return preset
+
+
+@router.get("/profiles/{profile_id}/presets", response_model=list[CombatDifficultyPresetOut])
+def list_profile_presets(profile_id: str, db: Session = Depends(get_db)):
+    _get_profile_or_404(db, profile_id)
+    return (
+        db.query(CombatDifficultyPreset)
+        .filter(CombatDifficultyPreset.gm_profile_id == profile_id)
+        .order_by(CombatDifficultyPreset.sort_order)
+        .all()
+    )
+
+
+@router.post("/profiles/{profile_id}/presets", response_model=CombatDifficultyPresetOut, status_code=201)
+def create_profile_preset(profile_id: str, body: CombatDifficultyPresetIn, db: Session = Depends(get_db)):
+    _get_profile_or_404(db, profile_id)
+    preset = CombatDifficultyPreset(id=str(uuid.uuid4()), gm_profile_id=profile_id, **body.model_dump())
+    db.add(preset)
+    db.commit()
+    db.refresh(preset)
+    return preset
+
+
+@router.put("/profiles/{profile_id}/presets/{preset_id}", response_model=CombatDifficultyPresetOut)
+def update_profile_preset(
+    profile_id: str, preset_id: str, body: CombatDifficultyPresetIn, db: Session = Depends(get_db)
+):
+    preset = _get_preset_or_404(db, profile_id, preset_id)
+    for field, value in body.model_dump().items():
+        setattr(preset, field, value)
+    db.commit()
+    db.refresh(preset)
+    return preset
+
+
+@router.delete("/profiles/{profile_id}/presets/{preset_id}", status_code=204)
+def delete_profile_preset(profile_id: str, preset_id: str, db: Session = Depends(get_db)) -> Response:
+    preset = _get_preset_or_404(db, profile_id, preset_id)
+    db.delete(preset)
+    db.commit()
+    return Response(status_code=204)
+
+
 # ── Archetype reference endpoints ─────────────────────────────────────────────
 
 @router.get("/creature-archetypes", response_model=list[CreatureArchetypeOut])
@@ -554,100 +730,218 @@ def rebalance(body: RebalanceEncounterIn, db: Session = Depends(get_db)):
 
 # ── Persistence: Saved Encounters ─────────────────────────────────────────────
 
-_ENCOUNTER_LOAD = [
-    selectinload(SavedEncounter.encounter_monsters)
-    .selectinload(SavedEncounterMonster.monster_stat_block)
-]
+_ENCOUNTER_LOAD = ENCOUNTER_LOAD  # local alias kept so existing call sites below read unchanged
 
 
-@router.post("/encounters", response_model=SavedEncounterOut, status_code=201)
-def save_encounter(body: SaveEncounterIn, db: Session = Depends(get_db)):
-    enc = body.encounter
+def _encounter_out(encounter: SavedEncounter, db: Session) -> SavedEncounterOut:
+    """Tally and resolved entries are always computed live, never stored
+    (Combat Planner rework Task 3.3)."""
+    resolved = resolve_encounter_entries(encounter, db)
+    tally = compute_encounter_tally(encounter, db, resolved)
+    base = SavedEncounterOut.model_validate(encounter, from_attributes=True)
+    return base.model_copy(update={"resolved_entries": resolved, "tally": tally})
 
-    # Bulk-load role and creature ORM records by name
-    role_names    = list({m.combat_role_name for m in enc.monsters})
-    creature_names = list({m.creature_archetype_name for m in enc.monsters})
 
-    roles = {
-        r.name: r
-        for r in db.query(CombatRoleArchetype)
-        .filter(CombatRoleArchetype.name.in_(role_names)).all()
-    }
-    creatures = {
-        c.name: c
-        for c in db.query(CreatureArchetype)
-        .filter(CreatureArchetype.name.in_(creature_names)).all()
-    }
-
-    encounter_id = str(uuid.uuid4())
-    saved_enc = SavedEncounter(
-        id=encounter_id,
-        name=body.name,
-        gm_profile_id=body.gm_profile_id,
-        difficulty=enc.difficulty,
-        party_size=enc.party_profile.party_size,
-        party_avg_level=enc.party_profile.avg_level,
-        party_avg_hp=enc.party_profile.avg_hp,
-        party_total_hp=enc.party_profile.total_hp,
-        party_lowest_hp=enc.party_profile.lowest_hp,
-        party_avg_ac=enc.party_profile.avg_ac,
-        party_nova_damage=enc.party_profile.party_nova,
-        party_sustained_damage=enc.party_profile.party_sustained,
-        expected_rounds=enc.expected_rounds,
-        expected_rounds_min=enc.expected_rounds_min,
-        expected_rounds_max=enc.expected_rounds_max,
-    )
-    db.add(saved_enc)
-
-    for sort_idx, monster in enumerate(enc.monsters):
-        role = roles.get(monster.combat_role_name)
-        if not role:
-            db.rollback()
-            return _mf_error(400, "ROLE_NOT_FOUND",
-                             f"Combat role {monster.combat_role_name!r} not found in database")
-
-        creature = creatures.get(monster.creature_archetype_name)
-        stat_block = _build_stat_block(
-            name=monster.creature_archetype_name,
-            monster=monster,
-            party_avg_level=enc.party_profile.avg_level,
-            combat_role_id=role.id,
-            creature_archetype_id=creature.id if creature else None,
-            creature_orm=creature,
-            gm_profile_id=body.gm_profile_id,
-            is_template=False,
-        )
-        db.add(stat_block)
-        db.flush()
-
-        db.add(SavedEncounterMonster(
-            id=str(uuid.uuid4()),
-            saved_encounter_id=encounter_id,
-            monster_stat_block_id=stat_block.id,
-            count=monster.count,
-            sort_order=sort_idx,
-        ))
-
-    db.commit()
-    return (
+def _get_encounter_or_404(encounter_id: str, db: Session):
+    encounter = (
         db.query(SavedEncounter)
         .options(*_ENCOUNTER_LOAD)
         .filter(SavedEncounter.id == encounter_id)
         .first()
     )
+    if not encounter:
+        return None, _mf_error(404, "ENCOUNTER_NOT_FOUND", f"Encounter {encounter_id!r} not found")
+    return encounter, None
+
+
+def _materialize_draft_slot(
+    slot: DraftMonsterSlot, db: Session, *, party_avg_level: int, gm_profile_id: str | None
+) -> MonsterStatBlock:
+    """Turn one quickstart draft slot into a real combat-local monster, with
+    its damage source and a primary standard turn, so it behaves exactly like
+    any other entry once persisted."""
+    role = db.query(CombatRoleArchetype).filter(CombatRoleArchetype.name == slot.combat_role_name).first()
+    role_id = role.id if role else _get_or_create_custom_role(db).id
+
+    monster = MonsterStatBlock(
+        id=str(uuid.uuid4()), name=slot.label, combat_role_archetype_id=role_id,
+        gm_profile_id=gm_profile_id, level_tier=_level_tier(party_avg_level),
+        hp=slot.hp_each, ac=slot.suggested_ac if slot.suggested_ac is not None else 10,
+        attack_bonus=slot.suggested_attack_bonus, save_dc=10,
+        is_saved_template=False, origin="quickstart",
+    )
+    db.add(monster)
+    db.flush()
+
+    source = DamageSource(
+        monster_stat_block_id=monster.id, name=slot.damage_source.name,
+        damage_dice_count=slot.damage_source.damage_dice_count,
+        damage_die_size=slot.damage_source.damage_die_size,
+        flat_modifier=slot.damage_source.flat_modifier, usage_type="at_will",
+    )
+    db.add(source)
+    db.flush()
+
+    turn = CharacterCombatTurn(
+        monster_stat_block_id=monster.id, name="Standard", turn_type="standard", is_primary=True,
+    )
+    db.add(turn)
+    db.flush()
+    db.add(CharacterCombatTurnLineItem(
+        turn_id=turn.id, damage_source_id=source.id, quantity=slot.damage_source.quantity,
+    ))
+    return monster
+
+
+@router.post("/encounters", response_model=SavedEncounterOut, status_code=201)
+def save_encounter(body: SaveEncounterIn, db: Session = Depends(get_db)):
+    encounter_id = str(uuid.uuid4())
+
+    if body.encounter is not None:
+        enc = body.encounter
+        role_names = list({m.combat_role_name for m in enc.monsters})
+        creature_names = list({m.creature_archetype_name for m in enc.monsters})
+        roles = {
+            r.name: r
+            for r in db.query(CombatRoleArchetype).filter(CombatRoleArchetype.name.in_(role_names)).all()
+        }
+        creatures = {
+            c.name: c
+            for c in db.query(CreatureArchetype).filter(CreatureArchetype.name.in_(creature_names)).all()
+        }
+
+        saved_enc = SavedEncounter(
+            id=encounter_id, name=body.name, gm_profile_id=body.gm_profile_id,
+            campaign_id=body.campaign_id, preset_id=body.preset_id,
+            difficulty=enc.difficulty,
+            party_size=enc.party_profile.party_size, party_avg_level=enc.party_profile.avg_level,
+            party_avg_hp=enc.party_profile.avg_hp, party_total_hp=enc.party_profile.total_hp,
+            party_lowest_hp=enc.party_profile.lowest_hp, party_avg_ac=enc.party_profile.avg_ac,
+            party_nova_damage=enc.party_profile.party_nova,
+            party_sustained_damage=enc.party_profile.party_sustained,
+            party_avg_attack_bonus=enc.party_profile.avg_attack_bonus,
+            expected_rounds=enc.expected_rounds, expected_rounds_min=enc.expected_rounds_min,
+            expected_rounds_max=enc.expected_rounds_max,
+        )
+        db.add(saved_enc)
+
+        for sort_idx, monster in enumerate(enc.monsters):
+            role = roles.get(monster.combat_role_name)
+            if not role:
+                db.rollback()
+                return _mf_error(400, "ROLE_NOT_FOUND",
+                                 f"Combat role {monster.combat_role_name!r} not found in database")
+
+            creature = creatures.get(monster.creature_archetype_name)
+            stat_block = _build_stat_block(
+                name=monster.creature_archetype_name,
+                monster=monster,
+                party_avg_level=enc.party_profile.avg_level,
+                combat_role_id=role.id,
+                creature_archetype_id=creature.id if creature else None,
+                creature_orm=creature,
+                gm_profile_id=body.gm_profile_id,
+                is_template=False,
+            )
+            db.add(stat_block)
+            db.flush()
+
+            db.add(SavedEncounterMonster(
+                id=str(uuid.uuid4()),
+                saved_encounter_id=encounter_id,
+                monster_stat_block_id=stat_block.id,
+                count=monster.count,
+                sort_order=sort_idx,
+            ))
+
+    elif body.draft is not None:
+        if not body.preset_id:
+            return _mf_error(400, "PRESET_REQUIRED", "preset_id is required when creating from a draft")
+        preset = db.query(CombatDifficultyPreset).filter(CombatDifficultyPreset.id == body.preset_id).first()
+        if not preset:
+            return _mf_error(404, "PRESET_NOT_FOUND", f"Preset {body.preset_id!r} not found")
+
+        draft = body.draft
+        saved_enc = SavedEncounter(
+            id=encounter_id, name=body.name, gm_profile_id=body.gm_profile_id,
+            campaign_id=body.campaign_id, preset_id=body.preset_id,
+            difficulty="medium",
+            party_size=1, party_avg_level=1, party_avg_hp=0.0, party_total_hp=0.0,
+            party_lowest_hp=0, party_avg_ac=0.0, party_nova_damage=0.0, party_sustained_damage=0.0,
+            expected_rounds=0.0, expected_rounds_min=0.0, expected_rounds_max=0.0,
+            nova_rounds=preset.nova_rounds, sustained_rounds=preset.sustained_rounds,
+            tpk_rounds=preset.tpk_rounds, target_player_hit_pct=preset.target_player_hit_pct,
+            target_monster_hit_pct=preset.target_monster_hit_pct,
+        )
+        db.add(saved_enc)
+        db.flush()
+
+        if body.campaign_id:
+            try:
+                _refresh_party(saved_enc, db)
+            except ValueError as exc:
+                db.rollback()
+                return _mf_error(400, "INVALID_INPUT", str(exc))
+
+        for sort_idx, slot in enumerate(draft.slots):
+            slot_monster = _materialize_draft_slot(
+                slot, db, party_avg_level=saved_enc.party_avg_level or 1, gm_profile_id=body.gm_profile_id,
+            )
+            db.add(SavedEncounterMonster(
+                id=str(uuid.uuid4()), saved_encounter_id=encounter_id,
+                monster_stat_block_id=slot_monster.id, count=slot.count, sort_order=sort_idx,
+            ))
+
+    else:
+        # Blank combat -- entries are added afterward via /entries.
+        saved_enc = SavedEncounter(
+            id=encounter_id, name=body.name, gm_profile_id=body.gm_profile_id,
+            campaign_id=body.campaign_id, preset_id=body.preset_id,
+            difficulty="medium",
+            party_size=1, party_avg_level=1, party_avg_hp=0.0, party_total_hp=0.0,
+            party_lowest_hp=0, party_avg_ac=0.0, party_nova_damage=0.0, party_sustained_damage=0.0,
+            expected_rounds=0.0, expected_rounds_min=0.0, expected_rounds_max=0.0,
+        )
+        db.add(saved_enc)
+        db.flush()
+        if body.campaign_id:
+            try:
+                _refresh_party(saved_enc, db)
+            except ValueError as exc:
+                db.rollback()
+                return _mf_error(400, "INVALID_INPUT", str(exc))
+
+    db.commit()
+    encounter, error = _get_encounter_or_404(encounter_id, db)
+    if error:
+        return error
+    return _encounter_out(encounter, db)
 
 
 @router.get("/encounters", response_model=PagedEncountersOut)
 def list_encounters(
+    name: str | None = Query(None),
+    status: str | None = Query(None),
+    campaign_id: str | None = Query(None),
+    preset_id: str | None = Query(None),
     page: int = Query(1, ge=1),
     per_page: int = Query(20, ge=1, le=100),
     db: Session = Depends(get_db),
 ) -> PagedEncountersOut:
+    query = db.query(SavedEncounter)
+    if name:
+        query = query.filter(SavedEncounter.name.ilike(f"%{name}%"))
+    if status:
+        query = query.filter(SavedEncounter.status == status)
+    if campaign_id:
+        query = query.filter(SavedEncounter.campaign_id == campaign_id)
+    if preset_id:
+        query = query.filter(SavedEncounter.preset_id == preset_id)
+
     offset = (page - 1) * per_page
-    total  = db.query(SavedEncounter).count()
+    total  = query.count()
     rows   = (
-        db.query(SavedEncounter)
-        .options(*_ENCOUNTER_LOAD)
+        query.options(*_ENCOUNTER_LOAD)
         .order_by(SavedEncounter.created_at.desc())
         .offset(offset).limit(per_page)
         .all()
@@ -670,15 +964,22 @@ def list_encounters(
 
 @router.get("/encounters/{encounter_id}", response_model=SavedEncounterOut)
 def get_encounter(encounter_id: str, db: Session = Depends(get_db)):
-    encounter = (
-        db.query(SavedEncounter)
-        .options(*_ENCOUNTER_LOAD)
-        .filter(SavedEncounter.id == encounter_id)
-        .first()
-    )
-    if not encounter:
-        return _mf_error(404, "ENCOUNTER_NOT_FOUND", f"Encounter {encounter_id!r} not found")
-    return encounter
+    encounter, error = _get_encounter_or_404(encounter_id, db)
+    if error:
+        return error
+    return _encounter_out(encounter, db)
+
+
+@router.put("/encounters/{encounter_id}", response_model=SavedEncounterOut)
+def update_encounter(encounter_id: str, body: EncounterUpdateIn, db: Session = Depends(get_db)):
+    encounter, error = _get_encounter_or_404(encounter_id, db)
+    if error:
+        return error
+    for field, value in body.model_dump(exclude_unset=True).items():
+        setattr(encounter, field, value)
+    db.commit()
+    encounter, error = _get_encounter_or_404(encounter_id, db)
+    return _encounter_out(encounter, db)
 
 
 @router.delete("/encounters/{encounter_id}", status_code=204)
@@ -707,6 +1008,246 @@ def delete_encounter(encounter_id: str, db: Session = Depends(get_db)) -> Respon
             MonsterStatBlock.id.in_(non_template_ids)
         ).delete(synchronize_session=False)
 
+    db.commit()
+    return Response(status_code=204)
+
+
+@router.post("/encounters/{encounter_id}/duplicate", response_model=SavedEncounterOut, status_code=201)
+def duplicate_encounter_endpoint(encounter_id: str, db: Session = Depends(get_db)):
+    encounter, error = _get_encounter_or_404(encounter_id, db)
+    if error:
+        return error
+    copy = _duplicate_encounter(encounter, db)
+    db.commit()
+    copy, error = _get_encounter_or_404(copy.id, db)
+    return _encounter_out(copy, db)
+
+
+@router.post("/encounters/{encounter_id}/refresh-party", response_model=SavedEncounterOut)
+def refresh_encounter_party(encounter_id: str, db: Session = Depends(get_db)):
+    encounter, error = _get_encounter_or_404(encounter_id, db)
+    if error:
+        return error
+    try:
+        _refresh_party(encounter, db)
+    except ValueError as exc:
+        return _mf_error(400, "INVALID_INPUT", str(exc))
+    db.commit()
+    encounter, error = _get_encounter_or_404(encounter_id, db)
+    return _encounter_out(encounter, db)
+
+
+@router.post("/encounters/{encounter_id}/apply-preset", response_model=SavedEncounterOut)
+def apply_encounter_preset(encounter_id: str, body: ApplyPresetIn, db: Session = Depends(get_db)):
+    encounter, error = _get_encounter_or_404(encounter_id, db)
+    if error:
+        return error
+    preset = db.query(CombatDifficultyPreset).filter(CombatDifficultyPreset.id == body.preset_id).first()
+    if not preset:
+        return _mf_error(404, "PRESET_NOT_FOUND", f"Preset {body.preset_id!r} not found")
+    _apply_preset_values(encounter, preset)
+    db.commit()
+    encounter, error = _get_encounter_or_404(encounter_id, db)
+    return _encounter_out(encounter, db)
+
+
+@router.post("/encounters/{encounter_id}/distribute-remainder", response_model=SavedEncounterOut)
+def distribute_encounter_remainder(
+    encounter_id: str, body: DistributeRemainderIn, db: Session = Depends(get_db)
+):
+    encounter, error = _get_encounter_or_404(encounter_id, db)
+    if error:
+        return error
+    _distribute_remainder(encounter, body.mode, db)
+    db.commit()
+    encounter, error = _get_encounter_or_404(encounter_id, db)
+    return _encounter_out(encounter, db)
+
+
+@router.post("/encounters/{encounter_id}/save-as-template", response_model=EncounterTemplateOut, status_code=201)
+def save_encounter_as_template(
+    encounter_id: str, body: SaveAsTemplateIn, db: Session = Depends(get_db)
+):
+    encounter, error = _get_encounter_or_404(encounter_id, db)
+    if error:
+        return error
+    template = _save_as_template(encounter, body.name, body.description, db)
+    db.commit()
+    return (
+        db.query(EncounterTemplate)
+        .options(selectinload(EncounterTemplate.slots).selectinload(EncounterTemplateSlot.combat_role))
+        .filter(EncounterTemplate.id == template.id)
+        .first()
+    )
+
+
+# ── Planned combat entries (Combat Planner rework Task 3.3) ──────────────────
+
+def _get_entry_or_404(encounter_id: str, entry_id: str, db: Session):
+    entry = db.query(SavedEncounterMonster).filter(
+        SavedEncounterMonster.id == entry_id,
+        SavedEncounterMonster.saved_encounter_id == encounter_id,
+    ).first()
+    if not entry:
+        return None, _mf_error(404, "ENTRY_NOT_FOUND", f"Entry {entry_id!r} not found")
+    return entry, None
+
+
+# Reorder registered before the parameterized /{entry_id} routes -- same
+# routing-collision avoidance as combat.py's identical pattern.
+@router.put("/encounters/{encounter_id}/entries/reorder", response_model=EntryWriteOut)
+def reorder_encounter_entries(
+    encounter_id: str, body: list[EncounterEntryReorderItem], db: Session = Depends(get_db)
+):
+    encounter, error = _get_encounter_or_404(encounter_id, db)
+    if error:
+        return error
+    entries_by_id = {e.id: e for e in encounter.encounter_monsters}
+    for item in body:
+        entry = entries_by_id.get(item.id)
+        if entry is None:
+            return _mf_error(400, "ENTRY_NOT_FOUND", f"Entry {item.id!r} not found on this encounter")
+        entry.sort_order = item.sort_order
+    db.commit()
+    encounter, error = _get_encounter_or_404(encounter_id, db)
+    return EntryWriteOut(entry=None, tally=compute_encounter_tally(encounter, db))
+
+
+@router.post("/encounters/{encounter_id}/entries", response_model=EntryWriteOut, status_code=201)
+def create_encounter_entry(encounter_id: str, body: EncounterEntryIn, db: Session = Depends(get_db)):
+    encounter, error = _get_encounter_or_404(encounter_id, db)
+    if error:
+        return error
+
+    if body.monster_stat_block_id:
+        monster = db.query(MonsterStatBlock).filter(
+            MonsterStatBlock.id == body.monster_stat_block_id
+        ).first()
+        if not monster:
+            return _mf_error(404, "MONSTER_NOT_FOUND", f"Monster {body.monster_stat_block_id!r} not found")
+    else:
+        monster, build_error = _build_monster_from_create(body.inline_monster, db, is_saved_template=False)
+        if build_error:
+            return build_error
+        db.add(monster)
+        db.flush()
+
+    max_sort = max([e.sort_order for e in encounter.encounter_monsters], default=-1)
+    entry = SavedEncounterMonster(
+        id=str(uuid.uuid4()), saved_encounter_id=encounter_id, monster_stat_block_id=monster.id,
+        count=body.count, sort_order=max_sort + 1, hp_each=body.hp_each, ac_override=body.ac_override,
+        attack_bonus_override=body.attack_bonus_override, name_override=body.name_override,
+        damage_override=body.damage_override, hp_locked=body.hp_locked, notes=body.notes,
+    )
+    db.add(entry)
+    db.commit()
+    encounter, error = _get_encounter_or_404(encounter_id, db)
+    entry_out = SavedEncounterMonsterOut.model_validate(
+        next(e for e in encounter.encounter_monsters if e.id == entry.id), from_attributes=True
+    )
+    return EntryWriteOut(entry=entry_out, tally=compute_encounter_tally(encounter, db))
+
+
+@router.put("/encounters/{encounter_id}/entries/{entry_id}", response_model=EntryWriteOut)
+def update_encounter_entry(
+    encounter_id: str, entry_id: str, body: EncounterEntryUpdateIn, db: Session = Depends(get_db)
+):
+    encounter, error = _get_encounter_or_404(encounter_id, db)
+    if error:
+        return error
+    entry, error = _get_entry_or_404(encounter_id, entry_id, db)
+    if error:
+        return error
+    for field, value in body.model_dump(exclude_unset=True).items():
+        setattr(entry, field, value)
+    db.commit()
+    encounter, error = _get_encounter_or_404(encounter_id, db)
+    entry_out = SavedEncounterMonsterOut.model_validate(
+        next(e for e in encounter.encounter_monsters if e.id == entry_id), from_attributes=True
+    )
+    return EntryWriteOut(entry=entry_out, tally=compute_encounter_tally(encounter, db))
+
+
+@router.delete("/encounters/{encounter_id}/entries/{entry_id}", response_model=EntryWriteOut)
+def delete_encounter_entry(encounter_id: str, entry_id: str, db: Session = Depends(get_db)):
+    encounter, error = _get_encounter_or_404(encounter_id, db)
+    if error:
+        return error
+    entry, error = _get_entry_or_404(encounter_id, entry_id, db)
+    if error:
+        return error
+    monster = entry.monster_stat_block
+    db.delete(entry)
+    db.flush()
+    if not monster.is_saved_template:
+        db.query(MonsterStatBlock).filter(MonsterStatBlock.id == monster.id).delete()
+    db.commit()
+    encounter, error = _get_encounter_or_404(encounter_id, db)
+    return EntryWriteOut(entry=None, tally=compute_encounter_tally(encounter, db))
+
+
+# ── Quickstart (Combat Planner rework Task 3.3) ───────────────────────────────
+
+@router.post("/quickstart", response_model=DraftPlannedCombat)
+def quickstart(body: QuickstartIn, db: Session = Depends(get_db)):
+    request = QuickstartRequest(
+        template_id=body.template_id, campaign_id=body.campaign_id, gm_profile_id=body.gm_profile_id,
+        preset_id=body.preset_id, preset=body.preset, slot_overrides=body.slot_overrides,
+    )
+    try:
+        return build_quickstart_draft_for_request(request, db)
+    except ValueError as exc:
+        return _mf_error(400, "INVALID_INPUT", str(exc))
+
+
+# ── Name suggestions (Combat Planner rework Task 3.3; model from Task 1.5) ───
+
+@router.get("/name-suggestions", response_model=list[NameSuggestionOut])
+def list_name_suggestions(
+    kind: Literal["monster", "damage_source"] = Query(...),
+    q: str | None = Query(None),
+    gm_profile_id: str | None = Query(None),
+    db: Session = Depends(get_db),
+):
+    query = db.query(NameSuggestion).filter(NameSuggestion.kind == kind)
+    if gm_profile_id:
+        query = query.filter(
+            (NameSuggestion.gm_profile_id.is_(None)) | (NameSuggestion.gm_profile_id == gm_profile_id)
+        )
+    else:
+        query = query.filter(NameSuggestion.gm_profile_id.is_(None))
+    rows = query.order_by(NameSuggestion.name).all()
+    if q:
+        q_lower = q.lower()
+        rows = [r for r in rows if q_lower in r.name.lower()]
+    return rows
+
+
+@router.post("/name-suggestions", response_model=NameSuggestionOut, status_code=201)
+def create_name_suggestion(body: NameSuggestionCreate, db: Session = Depends(get_db)):
+    suggestion = NameSuggestion(
+        id=str(uuid.uuid4()), kind=body.kind, name=body.name, gm_profile_id=body.gm_profile_id,
+        tags=body.tags or None, is_custom=True,
+    )
+    db.add(suggestion)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return _mf_error(409, "NAME_SUGGESTION_CONFLICT",
+                         f"{body.name!r} already exists for this kind and profile")
+    db.refresh(suggestion)
+    return suggestion
+
+
+@router.delete("/name-suggestions/{suggestion_id}", status_code=204)
+def delete_name_suggestion(suggestion_id: str, db: Session = Depends(get_db)):
+    suggestion = db.query(NameSuggestion).filter(NameSuggestion.id == suggestion_id).first()
+    if not suggestion:
+        return _mf_error(404, "NAME_SUGGESTION_NOT_FOUND", f"Name suggestion {suggestion_id!r} not found")
+    if not suggestion.is_custom:
+        return _mf_error(400, "NOT_CUSTOM", "Only custom name suggestions can be deleted")
+    db.delete(suggestion)
     db.commit()
     return Response(status_code=204)
 
@@ -916,27 +1457,39 @@ def list_library_monsters(
     )
 
 
-@router.post("/monsters", response_model=MonsterLibraryDetailOut, status_code=201)
-def create_library_monster(body: MonsterLibraryCreate, db: Session = Depends(get_db)):
+def _build_monster_from_create(
+    body: MonsterLibraryCreate, db: Session, *, is_saved_template: bool
+) -> tuple[MonsterStatBlock | None, JSONResponse | None]:
+    """Shared by the library create endpoint (Task 3.2) and planned-combat
+    inline entry creation (Task 3.3) -- same flat-create field set either way,
+    differing only in is_saved_template."""
     role_id = body.combat_role_archetype_id
     if role_id:
         if not db.query(CombatRoleArchetype).filter(CombatRoleArchetype.id == role_id).first():
-            return _mf_error(404, "ROLE_NOT_FOUND", f"Combat role {role_id!r} not found")
+            return None, _mf_error(404, "ROLE_NOT_FOUND", f"Combat role {role_id!r} not found")
     else:
         role_id = _get_or_create_custom_role(db).id
 
     if body.creature_archetype_id and not db.query(CreatureArchetype).filter(
         CreatureArchetype.id == body.creature_archetype_id
     ).first():
-        return _mf_error(404, "CREATURE_ARCHETYPE_NOT_FOUND",
-                         f"Creature archetype {body.creature_archetype_id!r} not found")
+        return None, _mf_error(404, "CREATURE_ARCHETYPE_NOT_FOUND",
+                               f"Creature archetype {body.creature_archetype_id!r} not found")
 
     monster = MonsterStatBlock(
         id=str(uuid.uuid4()), combat_role_archetype_id=role_id,
-        is_saved_template=True, origin="manual",
+        is_saved_template=is_saved_template, origin="manual",
     )
     _apply_library_fields(monster, body)
     monster.combat_role_archetype_id = role_id  # _apply_library_fields may have overwritten it with None
+    return monster, None
+
+
+@router.post("/monsters", response_model=MonsterLibraryDetailOut, status_code=201)
+def create_library_monster(body: MonsterLibraryCreate, db: Session = Depends(get_db)):
+    monster, error = _build_monster_from_create(body, db, is_saved_template=True)
+    if error:
+        return error
     db.add(monster)
     db.commit()
     db.refresh(monster)
@@ -999,63 +1552,7 @@ def duplicate_library_monster(monster_id: str, db: Session = Depends(get_db)):
     if not monster:
         return _mf_error(404, "MONSTER_NOT_FOUND", f"Monster {monster_id!r} not found")
 
-    copy = MonsterStatBlock(
-        id=str(uuid.uuid4()),
-        name=f"{monster.name} (copy)",
-        creature_archetype_id=monster.creature_archetype_id,
-        combat_role_archetype_id=monster.combat_role_archetype_id,
-        gm_profile_id=monster.gm_profile_id,
-        is_boss=monster.is_boss,
-        level_tier=monster.level_tier,
-        hp=monster.hp, ac=monster.ac, attack_bonus=monster.attack_bonus, save_dc=monster.save_dc,
-        speed=monster.speed,
-        str_score=monster.str_score, dex_score=monster.dex_score, con_score=monster.con_score,
-        int_score=monster.int_score, wis_score=monster.wis_score, cha_score=monster.cha_score,
-        damage_immunities=monster.damage_immunities, damage_resistances=monster.damage_resistances,
-        condition_immunities=monster.condition_immunities,
-        has_legendary_actions=monster.has_legendary_actions,
-        legendary_action_count=monster.legendary_action_count,
-        has_lair_actions=monster.has_lair_actions,
-        legendary_actions=monster.legendary_actions, lair_actions=monster.lair_actions,
-        is_saved_template=monster.is_saved_template,
-        primary_turn_mode=monster.primary_turn_mode,
-        image_url=monster.image_url,
-        tags=list(monster.tags),
-        notes=monster.notes,
-        origin="fork",
-    )
-    db.add(copy)
-    db.flush()
-
-    source_id_map: dict[int, int] = {}
-    for source in monster.damage_sources:
-        new_source = DamageSource(
-            monster_stat_block_id=copy.id, name=source.name, kind=source.kind,
-            usage_type=source.usage_type, damage_dice_count=source.damage_dice_count,
-            damage_die_size=source.damage_die_size, flat_modifier=source.flat_modifier,
-            average_override=source.average_override, damage_type=source.damage_type,
-            range_text=source.range_text, attack_bonus=source.attack_bonus, save_dc=source.save_dc,
-            save_ability=source.save_ability, notes=source.notes, sort_order=source.sort_order,
-        )
-        db.add(new_source)
-        db.flush()
-        source_id_map[source.id] = new_source.id
-
-    for turn in monster.combat_turns:
-        new_turn = CharacterCombatTurn(
-            monster_stat_block_id=copy.id, name=turn.name, turn_type=turn.turn_type,
-            is_primary=turn.is_primary, notes=turn.notes, sort_order=turn.sort_order,
-        )
-        db.add(new_turn)
-        db.flush()
-        for li in turn.line_items:
-            db.add(CharacterCombatTurnLineItem(
-                turn_id=new_turn.id,
-                damage_source_id=source_id_map.get(li.damage_source_id) if li.damage_source_id else None,
-                name=li.name, dice_notation=li.dice_notation, average_damage=li.average_damage,
-                quantity=li.quantity, is_bonus_action=li.is_bonus_action, notes=li.notes,
-                sort_order=li.sort_order,
-            ))
+    copy = copy_monster_stat_block(monster, db, name=f"{monster.name} (copy)")
     db.commit()
     db.refresh(copy)
     return _monster_library_detail(copy, db)

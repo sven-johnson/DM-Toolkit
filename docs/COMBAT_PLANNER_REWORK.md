@@ -875,7 +875,7 @@ Do not write any code until I approve the plan.
 
 ### Task 3.3 - Planned Combat, Presets, Quickstart, and Name Suggestion Endpoints
 
-**Status:** [ ] Not started
+**Status:** [x] Complete
 
 **Depends on:** Tasks 2.2, 2.3, 3.2 complete
 
@@ -931,14 +931,14 @@ Do not write any code until I approve the plan.
 ```
 
 **Completion Criteria:**
-- [ ] Preset CRUD with range validation
-- [ ] Planned combat CRUD, duplicate, refresh-party, apply-preset work
-- [ ] Entry writes return an up-to-date BudgetTally
-- [ ] distribute-remainder and save-as-template work and are tested
-- [ ] Quickstart returns an unpersisted draft
-- [ ] Name suggestion endpoints work, custom-only delete enforced
-- [ ] No endpoint silently changes user-entered values
-- [ ] Tests pass
+- [x] Preset CRUD with range validation
+- [x] Planned combat CRUD, duplicate, refresh-party, apply-preset work
+- [x] Entry writes return an up-to-date BudgetTally
+- [x] distribute-remainder and save-as-template work and are tested
+- [x] Quickstart returns an unpersisted draft
+- [x] Name suggestion endpoints work, custom-only delete enforced
+- [x] No endpoint silently changes user-entered values
+- [x] Tests pass
 
 ---
 
