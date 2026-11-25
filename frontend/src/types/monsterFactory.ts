@@ -1,3 +1,11 @@
+// GM profile settings/presets, reference data (archetypes, combat roles,
+// encounter templates, ability flavors), and the deprecated old wizard
+// generate/rebalance flow. Monster library and damage source types live in
+// ./monsterLibrary.ts; planned combat/preset-CRUD/quickstart/name-suggestion
+// types live in ./plannedCombat.ts (Combat Planner rework Task 4.1 split).
+
+import type { MonsterStatBlock } from './monsterLibrary'
+
 // ── Reference data ────────────────────────────────────────────────────────────
 
 export interface CreatureArchetype {
@@ -309,6 +317,11 @@ export interface EncounterComposition {
 }
 
 // ── Request payloads ──────────────────────────────────────────────────────────
+//
+// GenerateEncounterInput/RebalanceEncounterInput back the deprecated
+// useGenerateEncounter/useRebalanceEncounter hooks (old wizard "generate and
+// rebalance" flow) in useMonsterFactory.ts -- retired in Task 4.9, not here,
+// since the old wizard UI still calls them until then.
 
 export interface EncounterCompositionSlot {
   combat_role_id: string
@@ -354,82 +367,11 @@ export interface SaveMonsterTemplateInput {
 }
 
 // ── Persistence / saved data ──────────────────────────────────────────────────
-
-export interface MonsterStatBlock {
-  id: string
-  name: string
-  creature_archetype_id: string | null
-  combat_role_archetype_id: string
-  gm_profile_id: string | null
-  is_boss: boolean
-  level_tier: number
-  hp: number
-  ac: number
-  attack_bonus: number
-  save_dc: number
-  speed: number
-  str_score: number
-  dex_score: number
-  con_score: number
-  int_score: number
-  wis_score: number
-  cha_score: number
-  damage_immunities: string[] | null
-  damage_resistances: string[] | null
-  condition_immunities: string[] | null
-  has_legendary_actions: boolean
-  legendary_action_count: number
-  has_lair_actions: boolean
-  actions: Record<string, unknown>[] | null
-  legendary_actions: Record<string, unknown>[] | null
-  lair_actions: Record<string, unknown>[] | null
-  is_saved_template: boolean
-  created_at: string
-  updated_at: string
-}
-
-export interface SavedEncounterMonster {
-  id: string
-  count: number
-  sort_order: number
-  monster_stat_block: MonsterStatBlock
-}
-
-export interface SavedEncounterSummary {
-  id: string
-  name: string
-  difficulty: string
-  party_size: number
-  party_avg_level: number
-  expected_rounds: number
-  total_monster_count: number
-  created_at: string
-}
-
-export interface SavedEncounter {
-  id: string
-  name: string
-  difficulty: string
-  party_size: number
-  party_avg_level: number
-  party_avg_hp: number
-  party_total_hp: number
-  party_nova_damage: number
-  party_sustained_damage: number
-  expected_rounds: number
-  expected_rounds_min: number
-  expected_rounds_max: number
-  total_monster_count: number
-  encounter_monsters: SavedEncounterMonster[]
-  created_at: string
-}
-
-export interface PagedEncounters {
-  items: SavedEncounterSummary[]
-  total: number
-  page: number
-  per_page: number
-}
+//
+// MonsterStatBlock, SavedEncounter(Monster/Summary), and PagedEncounters moved
+// to ./monsterLibrary.ts and ./plannedCombat.ts (Task 4.1). PagedTemplates
+// stays here since the legacy /monsters/templates endpoints it serves are
+// unchanged and still used by useMonsterTemplate(s) below.
 
 export interface PagedTemplates {
   items: MonsterStatBlock[]

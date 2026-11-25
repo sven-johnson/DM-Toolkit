@@ -4,11 +4,8 @@ import {
   useDeleteMonsterTemplate,
   useMonsterTemplates,
 } from '../../hooks/useMonsterFactory'
-import type {
-  AssignedAbility,
-  GeneratedMonster,
-  MonsterStatBlock,
-} from '../../types/monsterFactory'
+import type { AssignedAbility, GeneratedMonster } from '../../types/monsterFactory'
+import type { MonsterStatBlock } from '../../types/monsterLibrary'
 import { MonsterStatBlockCard } from './MonsterStatBlockCard'
 import './SavedTab.css'
 

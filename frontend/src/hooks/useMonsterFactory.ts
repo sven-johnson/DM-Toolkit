@@ -12,15 +12,14 @@ import type {
   GMProfile,
   GMProfileCreate,
   GMProfileUpdate,
-  MonsterStatBlock,
-  PagedEncounters,
   PagedTemplates,
   Preset,
   RebalanceEncounterInput,
-  SavedEncounter,
   SaveEncounterInput,
   SaveMonsterTemplateInput,
 } from '../types/monsterFactory'
+import type { MonsterStatBlock } from '../types/monsterLibrary'
+import type { CombatDifficultyPreset, CombatDifficultyPresetInput, SavedEncounter } from '../types/plannedCombat'
 
 const BASE = '/monster-factory'
 
@@ -100,30 +99,7 @@ export function useDefaultGMProfile() {
   })
 }
 
-// ── Saved encounters ──────────────────────────────────────────────────────────
-
-export function useSavedEncounters(page = 1, perPage = 20) {
-  return useQuery<PagedEncounters>({
-    queryKey: ['monster-factory', 'encounters', page, perPage],
-    queryFn: async () => {
-      const { data } = await apiClient.get<PagedEncounters>(`${BASE}/encounters`, {
-        params: { page, per_page: perPage },
-      })
-      return data
-    },
-  })
-}
-
-export function useSavedEncounter(id: string | null) {
-  return useQuery<SavedEncounter>({
-    queryKey: ['monster-factory', 'encounters', id],
-    queryFn: async () => {
-      const { data } = await apiClient.get<SavedEncounter>(`${BASE}/encounters/${id}`)
-      return data
-    },
-    enabled: !!id,
-  })
-}
+// Saved-encounter (planned combat) hooks moved to usePlannedCombat.ts (Task 4.1).
 
 // ── Monster templates ─────────────────────────────────────────────────────────
 
@@ -154,6 +130,7 @@ export function useMonsterTemplate(id: string | null) {
 
 // ── Mutations ─────────────────────────────────────────────────────────────────
 
+/** @deprecated Old wizard "generate" flow. Retired in Task 4.9. */
 export function useGenerateEncounter() {
   return useMutation<GeneratedEncounter, Error, GenerateEncounterInput>({
     mutationFn: async (body) => {
@@ -163,6 +140,7 @@ export function useGenerateEncounter() {
   })
 }
 
+/** @deprecated Old wizard "rebalance" flow. Retired in Task 4.9. */
 export function useRebalanceEncounter() {
   return useMutation<GeneratedEncounter, Error, RebalanceEncounterInput>({
     mutationFn: async (body) => {
@@ -172,6 +150,8 @@ export function useRebalanceEncounter() {
   })
 }
 
+/** @deprecated Old wizard "save a generated encounter" flow. Retired in
+ * Task 4.9 -- use usePlannedCombat.ts's useCreatePlannedCombat for new code. */
 export function useSaveEncounter() {
   const queryClient = useQueryClient()
   return useMutation<SavedEncounter, Error, SaveEncounterInput>({
@@ -201,17 +181,8 @@ export function useSaveMonsterTemplate() {
   })
 }
 
-export function useDeleteEncounter() {
-  const queryClient = useQueryClient()
-  return useMutation<void, Error, string>({
-    mutationFn: async (id) => {
-      await apiClient.delete(`${BASE}/encounters/${id}`)
-    },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['monster-factory', 'encounters'] })
-    },
-  })
-}
+// useDeleteEncounter moved to usePlannedCombat.ts (Task 4.1) -- deleting a
+// planned combat isn't specific to the old wizard flow.
 
 export function useDeleteMonsterTemplate() {
   const queryClient = useQueryClient()
@@ -233,6 +204,68 @@ export function usePresets() {
     queryFn: async () => {
       const { data } = await apiClient.get<Preset[]>(`${BASE}/profiles/presets`)
       return data
+    },
+  })
+}
+
+// ── GM-profile-scoped difficulty presets (Task 3.3) ───────────────────────────
+// Distinct from usePresets() above, which lists the static built-in Preset
+// bundles used to seed a whole GMProfile. These are a profile's own editable
+// CombatDifficultyPreset rows (nova/sustained/tpk rounds, target hit pcts).
+
+const _profilePresetsKey = (profileId: string) => ['monster-factory', 'profiles', profileId, 'presets']
+
+export function useProfilePresets(profileId: string | null) {
+  return useQuery<CombatDifficultyPreset[]>({
+    queryKey: profileId ? _profilePresetsKey(profileId) : ['monster-factory', 'profiles', null, 'presets'],
+    queryFn: async () => {
+      const { data } = await apiClient.get<CombatDifficultyPreset[]>(`${BASE}/profiles/${profileId}/presets`)
+      return data
+    },
+    enabled: !!profileId,
+  })
+}
+
+export function useCreateProfilePreset(profileId: string) {
+  const queryClient = useQueryClient()
+  return useMutation<CombatDifficultyPreset, Error, CombatDifficultyPresetInput>({
+    mutationFn: async (body) => {
+      const { data } = await apiClient.post<CombatDifficultyPreset>(
+        `${BASE}/profiles/${profileId}/presets`,
+        body,
+      )
+      return data
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: _profilePresetsKey(profileId) })
+    },
+  })
+}
+
+export function useUpdateProfilePreset(profileId: string) {
+  const queryClient = useQueryClient()
+  return useMutation<CombatDifficultyPreset, Error, { presetId: string } & CombatDifficultyPresetInput>({
+    mutationFn: async ({ presetId, ...body }) => {
+      const { data } = await apiClient.put<CombatDifficultyPreset>(
+        `${BASE}/profiles/${profileId}/presets/${presetId}`,
+        body,
+      )
+      return data
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: _profilePresetsKey(profileId) })
+    },
+  })
+}
+
+export function useDeleteProfilePreset(profileId: string) {
+  const queryClient = useQueryClient()
+  return useMutation<void, Error, string>({
+    mutationFn: async (presetId) => {
+      await apiClient.delete(`${BASE}/profiles/${profileId}/presets/${presetId}`)
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: _profilePresetsKey(profileId) })
     },
   })
 }

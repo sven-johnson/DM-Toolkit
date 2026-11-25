@@ -948,7 +948,7 @@ Do not write any code until I approve the plan.
 
 ### Task 4.1 - Types, Hooks, and TypeScript Budget Mirror
 
-**Status:** [ ] Not started
+**Status:** [x] Complete
 
 **Depends on:** Task 3.3 complete
 
@@ -982,10 +982,10 @@ Do not write any code until I approve the plan.
 ```
 
 **Completion Criteria:**
-- [ ] All new types and hooks added, old flow hooks removed or deprecated
-- [ ] combatBudget.ts implements the mirrored functions
-- [ ] Vitest runs the shared vector file and passes
-- [ ] tsc --noEmit passes
+- [x] All new types and hooks added, old flow hooks removed or deprecated
+- [x] combatBudget.ts implements the mirrored functions
+- [x] Vitest runs the shared vector file and passes
+- [x] tsc --noEmit passes
 
 ---
 

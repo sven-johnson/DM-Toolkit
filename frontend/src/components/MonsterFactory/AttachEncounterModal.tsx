@@ -4,7 +4,7 @@
  * with the correct saved_encounter_monster_id links.
  */
 import { useState } from 'react'
-import { useSavedEncounters, useSavedEncounter } from '../../hooks/useMonsterFactory'
+import { usePlannedCombats, usePlannedCombat } from '../../hooks/usePlannedCombat'
 import { useAddEnemy } from '../../hooks/useStorylines'
 import './SceneMonsterFactoryModal.css'
 
@@ -18,8 +18,8 @@ export function AttachEncounterModal({ sceneId, queryKey, onClose }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [adding, setAdding]         = useState(false)
 
-  const { data: pagedData, isLoading } = useSavedEncounters(1, 50)
-  const { data: selectedEncounter }   = useSavedEncounter(selectedId)
+  const { data: pagedData, isLoading } = usePlannedCombats({ page: 1, per_page: 50 })
+  const { data: selectedEncounter }   = usePlannedCombat(selectedId)
   const addEnemy = useAddEnemy(queryKey)
 
   async function handleConfirm() {

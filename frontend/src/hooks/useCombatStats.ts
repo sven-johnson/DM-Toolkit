@@ -3,6 +3,7 @@ import apiClient from '../api/client'
 import type {
   CampaignDetail,
   CharacterTurnSummary,
+  ConvertManualResult,
   CreateLineItemInput,
   CreateTurnInput,
   PartySummaryOut,
@@ -13,6 +14,12 @@ import type {
   UpdateLineItemInput,
   UpdateTurnInput,
 } from '../types'
+import type {
+  DamageSource,
+  DamageSourceCreate,
+  DamageSourceUpdate,
+  DamageSourceUsage,
+} from '../types/monsterLibrary'
 
 // ── Campaign detail (for rule_system.id) ──────────────────────────────────────
 
@@ -260,6 +267,116 @@ export function useReorderLineItems(characterId: string, turnId: number) {
     },
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: _turnsKey(characterId) })
+    },
+  })
+}
+
+// ── Character-owned damage sources (Combat Planner rework Task 3.1) ──────────
+
+const _sourcesKey = (characterId: string) => ['character-combat-damage-sources', characterId]
+
+export function useCharacterDamageSources(characterId: string) {
+  return useQuery<DamageSource[]>({
+    queryKey: _sourcesKey(characterId),
+    queryFn: async () => {
+      const { data } = await apiClient.get<DamageSource[]>(`/characters/${characterId}/combat/damage-sources`)
+      return data
+    },
+  })
+}
+
+export function useCreateCharacterDamageSource(characterId: string) {
+  const qc = useQueryClient()
+  return useMutation<DamageSource, Error, DamageSourceCreate>({
+    mutationFn: async (body) => {
+      const { data } = await apiClient.post<DamageSource>(
+        `/characters/${characterId}/combat/damage-sources`,
+        body,
+      )
+      return data
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: _sourcesKey(characterId) })
+    },
+  })
+}
+
+export function useUpdateCharacterDamageSource(characterId: string) {
+  const qc = useQueryClient()
+  return useMutation<DamageSource, Error, { sourceId: number } & DamageSourceUpdate>({
+    mutationFn: async ({ sourceId, ...body }) => {
+      const { data } = await apiClient.put<DamageSource>(
+        `/characters/${characterId}/combat/damage-sources/${sourceId}`,
+        body,
+      )
+      return data
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: _sourcesKey(characterId) })
+    },
+  })
+}
+
+/** Rejects with a 409 carrying `{ detail: { usage: DamageSourceUsage } }`
+ * unless removeFromTurns is set. */
+export function useDeleteCharacterDamageSource(characterId: string) {
+  const qc = useQueryClient()
+  return useMutation<void, Error, { sourceId: number; removeFromTurns?: boolean }>({
+    mutationFn: async ({ sourceId, removeFromTurns }) => {
+      await apiClient.delete(`/characters/${characterId}/combat/damage-sources/${sourceId}`, {
+        params: removeFromTurns ? { remove_from_turns: true } : undefined,
+      })
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: _sourcesKey(characterId) })
+      void qc.invalidateQueries({ queryKey: _turnsKey(characterId) })
+    },
+  })
+}
+
+export function useDuplicateCharacterDamageSource(characterId: string) {
+  const qc = useQueryClient()
+  return useMutation<DamageSource, Error, number>({
+    mutationFn: async (sourceId) => {
+      const { data } = await apiClient.post<DamageSource>(
+        `/characters/${characterId}/combat/damage-sources/${sourceId}/duplicate`,
+      )
+      return data
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: _sourcesKey(characterId) })
+    },
+  })
+}
+
+export function useCharacterDamageSourceUsage(characterId: string, sourceId: number | null) {
+  return useQuery<DamageSourceUsage>({
+    queryKey: [..._sourcesKey(characterId), sourceId, 'usage'],
+    queryFn: async () => {
+      const { data } = await apiClient.get<DamageSourceUsage>(
+        `/characters/${characterId}/combat/damage-sources/${sourceId}/usage`,
+      )
+      return data
+    },
+    enabled: sourceId !== null,
+  })
+}
+
+/** Groups manual line items by name+dice, creates/reuses a damage source per
+ * group, and relinks them at quantity 1. Entries that can't be parsed as
+ * dice notation are left alone and reported in `skipped`. */
+export function useConvertManualEntries(characterId: string) {
+  const qc = useQueryClient()
+  return useMutation<ConvertManualResult, Error, void>({
+    mutationFn: async () => {
+      const { data } = await apiClient.post<ConvertManualResult>(
+        `/characters/${characterId}/combat/turns/convert-manual`,
+      )
+      return data
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: _turnsKey(characterId) })
+      void qc.invalidateQueries({ queryKey: _sourcesKey(characterId) })
     },
   })
 }

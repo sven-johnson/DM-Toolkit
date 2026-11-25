@@ -394,9 +394,13 @@ export type TurnType = 'nova' | 'sustained' | 'variant'
 
 export interface TurnLineItemSummary {
   id: number
+  /** Resolved: the damage source's name when source-backed, else the row's own name. */
   name: string
+  /** Resolved: the damage source's dice notation when source-backed, else the row's own. */
   dice_notation: string | null
+  /** Resolved: the damage source's average when source-backed, else the row's own. */
   average_damage: number
+  quantity: number
   is_bonus_action: boolean
   notes: string | null
   sort_order: number
@@ -411,6 +415,7 @@ export interface CharacterTurnSummary {
   sort_order: number
   line_items: TurnLineItemSummary[]
   turn_total: number
+  breakdown_text: string
 }
 
 export interface CreateTurnInput {
@@ -423,16 +428,26 @@ export interface CreateTurnInput {
 
 export type UpdateTurnInput = CreateTurnInput
 
+/** Either source-backed (damage_source_id + quantity) or manual (name +
+ * average_damage, dice_notation optional) -- never both, never neither. */
 export interface CreateLineItemInput {
-  name: string
+  damage_source_id?: number | null
+  quantity?: number
+  name?: string | null
   dice_notation?: string | null
-  average_damage: number
+  average_damage?: number | null
   is_bonus_action?: boolean
   notes?: string | null
   sort_order?: number
 }
 
 export type UpdateLineItemInput = CreateLineItemInput
+
+export interface ConvertManualResult {
+  converted: number[]
+  skipped: number[]
+  created_sources: string[]
+}
 
 export interface ReorderItemInput {
   id: number

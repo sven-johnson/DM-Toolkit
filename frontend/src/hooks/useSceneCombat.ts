@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import apiClient from '../api/client'
-import type { MonsterStatBlock } from '../types/monsterFactory'
+import type { MonsterStatBlock } from '../types/monsterLibrary'
 
 export function useEnemyStatBlock(sceneId: string | null, enemyId: string | null) {
   return useQuery<MonsterStatBlock>({

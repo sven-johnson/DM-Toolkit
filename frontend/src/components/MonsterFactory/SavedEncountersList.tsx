@@ -1,15 +1,15 @@
 import { useMemo, useState } from 'react'
+import { useCombatRoles } from '../../hooks/useMonsterFactory'
 import {
-  useCombatRoles,
-  useDeleteEncounter,
-  useSavedEncounter,
-  useSavedEncounters,
-} from '../../hooks/useMonsterFactory'
+  useDeletePlannedCombat,
+  usePlannedCombat,
+  usePlannedCombats,
+} from '../../hooks/usePlannedCombat'
 import type {
   AssignedAbility,
   GeneratedMonster,
-  MonsterStatBlock,
 } from '../../types/monsterFactory'
+import type { MonsterStatBlock } from '../../types/monsterLibrary'
 import { MonsterStatBlockCard } from './MonsterStatBlockCard'
 import './SavedTab.css'
 
@@ -78,10 +78,10 @@ export function SavedEncountersList({ onReopenInBuilder, onSwitchToCreate }: Pro
   const [minLevel, setMinLevel]     = useState<number | ''>('')
   const [maxLevel, setMaxLevel]     = useState<number | ''>('')
 
-  const { data: pagedData, isLoading, isError } = useSavedEncounters(page, 20)
-  const { data: detail, isLoading: detailLoading }  = useSavedEncounter(selectedId)
+  const { data: pagedData, isLoading, isError } = usePlannedCombats({ page, per_page: 20 })
+  const { data: detail, isLoading: detailLoading }  = usePlannedCombat(selectedId)
   const { data: roles = [] }                        = useCombatRoles()
-  const deleteMutation                              = useDeleteEncounter()
+  const deleteMutation                              = useDeletePlannedCombat()
 
   const roleMap = useMemo(() => new Map(roles.map((r) => [r.id, r.name])), [roles])
 

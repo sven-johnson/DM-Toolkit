@@ -1,0 +1,272 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import apiClient from '../api/client'
+import type { EncounterTemplate } from '../types/monsterFactory'
+import type {
+  ApplyPresetInput,
+  DistributeRemainderInput,
+  DraftPlannedCombat,
+  EncounterEntryInput,
+  EncounterEntryReorderItem,
+  EncounterEntryUpdateInput,
+  EncounterListFilters,
+  EncounterUpdateInput,
+  EntryWriteResult,
+  NameSuggestion,
+  NameSuggestionCreate,
+  NameSuggestionKind,
+  PagedEncounters,
+  PlannedCombatCreateInput,
+  QuickstartInput,
+  SaveAsTemplateInput,
+  SavedEncounter,
+} from '../types/plannedCombat'
+
+const BASE = '/monster-factory/encounters'
+
+// ── Planned combat CRUD ───────────────────────────────────────────────────────
+
+const _encountersKey = (filters?: EncounterListFilters) => ['planned-combats', filters ?? {}]
+const _encounterKey = (id: string) => ['planned-combats', 'detail', id]
+
+export function usePlannedCombats(filters: EncounterListFilters = {}) {
+  return useQuery<PagedEncounters>({
+    queryKey: _encountersKey(filters),
+    queryFn: async () => {
+      const { data } = await apiClient.get<PagedEncounters>(BASE, { params: filters })
+      return data
+    },
+  })
+}
+
+export function usePlannedCombat(id: string | null) {
+  return useQuery<SavedEncounter>({
+    queryKey: _encounterKey(id ?? ''),
+    queryFn: async () => {
+      const { data } = await apiClient.get<SavedEncounter>(`${BASE}/${id}`)
+      return data
+    },
+    enabled: !!id,
+  })
+}
+
+/** Create a blank combat, or persist a quickstart draft (set `draft` and a
+ * matching `preset_id`). See PlannedCombatCreateInput. */
+export function useCreatePlannedCombat() {
+  const queryClient = useQueryClient()
+  return useMutation<SavedEncounter, Error, PlannedCombatCreateInput>({
+    mutationFn: async (body) => {
+      const { data } = await apiClient.post<SavedEncounter>(BASE, body)
+      return data
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['planned-combats'] })
+    },
+  })
+}
+
+export function useUpdatePlannedCombat(id: string) {
+  const queryClient = useQueryClient()
+  return useMutation<SavedEncounter, Error, EncounterUpdateInput>({
+    mutationFn: async (body) => {
+      const { data } = await apiClient.put<SavedEncounter>(`${BASE}/${id}`, body)
+      return data
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: _encounterKey(id) })
+      void queryClient.invalidateQueries({ queryKey: ['planned-combats'] })
+    },
+  })
+}
+
+export function useDeletePlannedCombat() {
+  const queryClient = useQueryClient()
+  return useMutation<void, Error, string>({
+    mutationFn: async (id) => {
+      await apiClient.delete(`${BASE}/${id}`)
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['planned-combats'] })
+    },
+  })
+}
+
+export function useDuplicatePlannedCombat() {
+  const queryClient = useQueryClient()
+  return useMutation<SavedEncounter, Error, string>({
+    mutationFn: async (id) => {
+      const { data } = await apiClient.post<SavedEncounter>(`${BASE}/${id}/duplicate`)
+      return data
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['planned-combats'] })
+    },
+  })
+}
+
+export function useRefreshPlannedCombatParty(id: string) {
+  const queryClient = useQueryClient()
+  return useMutation<SavedEncounter, Error, void>({
+    mutationFn: async () => {
+      const { data } = await apiClient.post<SavedEncounter>(`${BASE}/${id}/refresh-party`)
+      return data
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: _encounterKey(id) })
+    },
+  })
+}
+
+export function useApplyPlannedCombatPreset(id: string) {
+  const queryClient = useQueryClient()
+  return useMutation<SavedEncounter, Error, ApplyPresetInput>({
+    mutationFn: async (body) => {
+      const { data } = await apiClient.post<SavedEncounter>(`${BASE}/${id}/apply-preset`, body)
+      return data
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: _encounterKey(id) })
+    },
+  })
+}
+
+export function useDistributeRemainder(id: string) {
+  const queryClient = useQueryClient()
+  return useMutation<SavedEncounter, Error, DistributeRemainderInput>({
+    mutationFn: async (body) => {
+      const { data } = await apiClient.post<SavedEncounter>(`${BASE}/${id}/distribute-remainder`, body)
+      return data
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: _encounterKey(id) })
+    },
+  })
+}
+
+export function useSaveAsTemplate(id: string) {
+  const queryClient = useQueryClient()
+  return useMutation<EncounterTemplate, Error, SaveAsTemplateInput>({
+    mutationFn: async (body) => {
+      const { data } = await apiClient.post<EncounterTemplate>(`${BASE}/${id}/save-as-template`, body)
+      return data
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['monster-factory', 'encounter-templates'] })
+    },
+  })
+}
+
+// ── Entries ───────────────────────────────────────────────────────────────────
+// Every entry write returns the updated BudgetTally alongside the entry.
+
+export function useCreateEncounterEntry(encounterId: string) {
+  const queryClient = useQueryClient()
+  return useMutation<EntryWriteResult, Error, EncounterEntryInput>({
+    mutationFn: async (body) => {
+      const { data } = await apiClient.post<EntryWriteResult>(`${BASE}/${encounterId}/entries`, body)
+      return data
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: _encounterKey(encounterId) })
+    },
+  })
+}
+
+export function useUpdateEncounterEntry(encounterId: string) {
+  const queryClient = useQueryClient()
+  return useMutation<EntryWriteResult, Error, { entryId: string } & EncounterEntryUpdateInput>({
+    mutationFn: async ({ entryId, ...body }) => {
+      const { data } = await apiClient.put<EntryWriteResult>(
+        `${BASE}/${encounterId}/entries/${entryId}`,
+        body,
+      )
+      return data
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: _encounterKey(encounterId) })
+    },
+  })
+}
+
+export function useDeleteEncounterEntry(encounterId: string) {
+  const queryClient = useQueryClient()
+  return useMutation<EntryWriteResult, Error, string>({
+    mutationFn: async (entryId) => {
+      const { data } = await apiClient.delete<EntryWriteResult>(`${BASE}/${encounterId}/entries/${entryId}`)
+      return data
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: _encounterKey(encounterId) })
+    },
+  })
+}
+
+export function useReorderEncounterEntries(encounterId: string) {
+  const queryClient = useQueryClient()
+  return useMutation<EntryWriteResult, Error, EncounterEntryReorderItem[]>({
+    mutationFn: async (body) => {
+      const { data } = await apiClient.put<EntryWriteResult>(
+        `${BASE}/${encounterId}/entries/reorder`,
+        body,
+      )
+      return data
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: _encounterKey(encounterId) })
+    },
+  })
+}
+
+// ── Quickstart ─────────────────────────────────────────────────────────────────
+// Returns an unpersisted draft; persist it via useCreatePlannedCombat with
+// { draft, preset_id, ... }.
+
+export function useQuickstart() {
+  return useMutation<DraftPlannedCombat, Error, QuickstartInput>({
+    mutationFn: async (body) => {
+      const { data } = await apiClient.post<DraftPlannedCombat>('/monster-factory/quickstart', body)
+      return data
+    },
+  })
+}
+
+// ── Name suggestions ─────────────────────────────────────────────────────────
+
+const NAME_SUGGESTIONS_BASE = '/monster-factory/name-suggestions'
+
+export function useNameSuggestions(kind: NameSuggestionKind, q?: string, gmProfileId?: string | null) {
+  return useQuery<NameSuggestion[]>({
+    queryKey: ['name-suggestions', kind, q ?? '', gmProfileId ?? null],
+    queryFn: async () => {
+      const { data } = await apiClient.get<NameSuggestion[]>(NAME_SUGGESTIONS_BASE, {
+        params: { kind, q, gm_profile_id: gmProfileId ?? undefined },
+      })
+      return data
+    },
+  })
+}
+
+export function useCreateNameSuggestion() {
+  const queryClient = useQueryClient()
+  return useMutation<NameSuggestion, Error, NameSuggestionCreate>({
+    mutationFn: async (body) => {
+      const { data } = await apiClient.post<NameSuggestion>(NAME_SUGGESTIONS_BASE, body)
+      return data
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['name-suggestions'] })
+    },
+  })
+}
+
+/** Only custom suggestions can be deleted; seeded defaults reject with 400. */
+export function useDeleteNameSuggestion() {
+  const queryClient = useQueryClient()
+  return useMutation<void, Error, string>({
+    mutationFn: async (id) => {
+      await apiClient.delete(`${NAME_SUGGESTIONS_BASE}/${id}`)
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['name-suggestions'] })
+    },
+  })
+}
