@@ -323,15 +323,18 @@ def test_distribute_remainder_honors_locks(client: TestClient, db: DBSession, co
     enc_row.party_nova_damage = 100.0
     enc_row.party_sustained_damage = 20.0
     db.commit()
-    # hp_budget = nova_rounds(1.0) * 100 + sustained_rounds(2.0) * 20 = 140
-    # locked allocates 50 -> remainder = 90, split evenly -> 45 each unlocked
+    # hp_budget = nova_rounds(1.0) * 100 + sustained_rounds(2.0) * 20 = 140.
+    # The Task 2.2 calculator's remainder is against ALL entries' current
+    # hp_each (including locked): 140 - (50+10+30) = 50, split equally and
+    # added as a delta on top of each unlocked entry's current value ->
+    # 10 + 25 = 35, 30 + 25 = 55.
 
-    resp = client.post(f"{MF}/encounters/{encounter['id']}/distribute-remainder", json={"mode": "even"})
+    resp = client.post(f"{MF}/encounters/{encounter['id']}/distribute-remainder", json={"mode": "equal"})
     assert resp.status_code == 200, resp.text
     by_id = {m["id"]: m for m in resp.json()["encounter_monsters"]}
     assert by_id[locked["entry"]["id"]]["hp_each"] == 50
-    assert by_id[unlocked_a["entry"]["id"]]["hp_each"] == 45
-    assert by_id[unlocked_b["entry"]["id"]]["hp_each"] == 45
+    assert by_id[unlocked_a["entry"]["id"]]["hp_each"] == 35
+    assert by_id[unlocked_b["entry"]["id"]]["hp_each"] == 55
 
 
 def test_distribute_remainder_proportional_mode(client: TestClient, db: DBSession, combat_role_id: str):
@@ -348,8 +351,10 @@ def test_distribute_remainder_proportional_mode(client: TestClient, db: DBSessio
     enc_row.party_nova_damage = 100.0
     enc_row.party_sustained_damage = 20.0
     db.commit()
-    # hp_budget = 140, locked = 50, remainder = 90, split 1:3 -> 22.5 / 67.5,
-    # rounded half-to-even (Python's round()) -> 22 / 68.
+    # hp_budget = 140, remainder against all entries' current hp_each
+    # (140 - (50+10+30)) = 50, weighted 10:30 among the unlocked entries and
+    # added as a delta: 10 + round(50*10/40) = 10 + 12 = 22;
+    # 30 + round(50*30/40) = 30 + 38 = 68 (round-half-to-even).
 
     resp = client.post(
         f"{MF}/encounters/{encounter['id']}/distribute-remainder", json={"mode": "proportional"}

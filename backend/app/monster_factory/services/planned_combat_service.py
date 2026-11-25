@@ -9,6 +9,8 @@ from __future__ import annotations
 import math
 import uuid
 
+from typing import Literal
+
 from sqlalchemy.orm import Session as DBSession, selectinload
 
 from ...models import (
@@ -36,6 +38,7 @@ from ..calculators.budget import (
     TallyResult,
     compute_budget,
     compute_tally,
+    distribute_remainder as _distribute_remainder_pure,
 )
 from ..calculators.encounter_orchestrator import _load_flavors, _load_profile
 from ..calculators.monster_stats import GmSettingsInput
@@ -196,44 +199,30 @@ def apply_preset(encounter: SavedEncounter, preset: CombatDifficultyPreset) -> N
 
 # ── Distribute remainder ──────────────────────────────────────────────────────
 
-def distribute_remainder(encounter: SavedEncounter, mode: str, db: DBSession) -> None:
-    """Split the HP budget remaining after locked entries across unlocked
-    entries, writing their hp_each override directly. "even" splits the
-    remainder equally per unlocked entry; "proportional" preserves each
-    unlocked entry's existing relative hp_each ratio. Entries have no damage
+def distribute_remainder(
+    encounter: SavedEncounter, mode: Literal["proportional", "equal"], db: DBSession
+) -> None:
+    """Thin DB wrapper around the Task 2.2 pure distribute_remainder --
+    writes the resulting hp_each back onto each unlocked entry's override
+    column. Locked entries' columns are left untouched (the calculator
+    already leaves their hp_each value unchanged; this only avoids writing an
+    explicit override where none existed before). Entries have no damage
     lock (only hp_locked exists on the model), so this only ever touches HP.
     """
-    if mode not in ("even", "proportional"):
-        raise ValueError(f"Unknown distribute-remainder mode: {mode!r}")
-
     resolved = resolve_encounter_entries(encounter, db)
     settings = _budget_settings_from_encounter(encounter, db)
     party = _party_snapshot_from_encounter(encounter)
     budget = compute_budget(party, settings, _model_adjustments_from_encounter(encounter))
     hp_budget = budget.raw.hp_budget
 
-    entries = list(encounter.encounter_monsters)
-    locked = [e for e in entries if e.hp_locked]
-    unlocked = [e for e in entries if not e.hp_locked]
-    if not unlocked:
-        return
+    allocation_entries = _allocation_entries(encounter, resolved)
+    updated_entries, _residual = _distribute_remainder_pure(allocation_entries, hp_budget, mode)
 
-    def _current_hp_each(entry: SavedEncounterMonster) -> int:
-        return entry.hp_each if entry.hp_each is not None else int(resolved[entry.id].hp_each.value)
-
-    locked_hp = sum(entry.count * _current_hp_each(entry) for entry in locked)
-    remainder = max(0.0, hp_budget - locked_hp)
-
-    if mode == "even":
-        share_per_entry = remainder / len(unlocked)
-        for entry in unlocked:
-            entry.hp_each = max(1, round(share_per_entry / entry.count))
-    else:  # proportional
-        current = {entry.id: _current_hp_each(entry) for entry in unlocked}
-        current_total = sum(current[e.id] * e.count for e in unlocked) or 1.0
-        for entry in unlocked:
-            group_share = (current[entry.id] * entry.count) / current_total
-            entry.hp_each = max(1, round(remainder * group_share / entry.count))
+    entries_by_id = {e.id: e for e in encounter.encounter_monsters}
+    for updated in updated_entries:
+        entry = entries_by_id[updated.entry_id]
+        if not entry.hp_locked:
+            entry.hp_each = updated.hp_each
 
 
 # ── Duplicate ──────────────────────────────────────────────────────────────────

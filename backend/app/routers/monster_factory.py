@@ -162,7 +162,7 @@ class ApplyPresetIn(BaseModel):
 
 
 class DistributeRemainderIn(BaseModel):
-    mode: Literal["even", "proportional"]
+    mode: Literal["proportional", "equal"] = "proportional"
 
 
 class SaveAsTemplateIn(BaseModel):
