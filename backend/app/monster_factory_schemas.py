@@ -6,6 +6,9 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
+from .monster_factory.services.character_combat_service import CharacterTurnSummary
+from .schemas import DamageSourceRead
+
 
 # ── Lethality ─────────────────────────────────────────────────────────────────
 
@@ -388,3 +391,66 @@ class PagedTemplatesOut(BaseModel):
     total: int
     page: int
     per_page: int
+
+
+# ── Monster Library (Combat Planner rework Task 3.2) ──────────────────────────
+
+class MonsterActionTextIn(BaseModel):
+    """A plain-text legendary/lair action entry (name + description only --
+    the combat math for anything that deals damage lives in a damage source
+    and turn instead, per the Task 1.4/2.1/3.1 architecture)."""
+
+    name: str
+    description: str
+
+
+class MonsterLibraryCreate(BaseModel):
+    name: str
+    creature_archetype_id: str | None = None
+    combat_role_archetype_id: str | None = None
+    is_boss: bool = False
+    level_tier: int = Field(1, ge=1, le=4)
+    hp: int = Field(..., ge=1)
+    ac: int = Field(..., ge=0)
+    attack_bonus: int
+    save_dc: int = 10
+    speed: int = 30
+    str_score: int = 10
+    dex_score: int = 10
+    con_score: int = 10
+    int_score: int = 10
+    wis_score: int = 10
+    cha_score: int = 10
+    tags: list[str] = Field(default_factory=list)
+    notes: str | None = None
+    legendary_actions: list[MonsterActionTextIn] = Field(default_factory=list)
+    lair_actions: list[MonsterActionTextIn] = Field(default_factory=list)
+
+
+class MonsterLibraryUpdate(BaseModel):
+    name: str | None = None
+    creature_archetype_id: str | None = None
+    combat_role_archetype_id: str | None = None
+    is_boss: bool | None = None
+    level_tier: int | None = Field(None, ge=1, le=4)
+    hp: int | None = Field(None, ge=1)
+    ac: int | None = Field(None, ge=0)
+    attack_bonus: int | None = None
+    save_dc: int | None = None
+    speed: int | None = None
+    str_score: int | None = None
+    dex_score: int | None = None
+    con_score: int | None = None
+    int_score: int | None = None
+    wis_score: int | None = None
+    cha_score: int | None = None
+    tags: list[str] | None = None
+    notes: str | None = None
+    legendary_actions: list[MonsterActionTextIn] | None = None
+    lair_actions: list[MonsterActionTextIn] | None = None
+
+
+class MonsterLibraryDetailOut(MonsterStatBlockOut):
+    damage_sources: list[DamageSourceRead]
+    primary_turn: CharacterTurnSummary | None
+    derived_actions_text: str

@@ -1,12 +1,15 @@
+import os
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
+from .. import r2
 from ..database import get_db
+from ..utils import normalize_tag
 from ..models import (
     AbilityFlavor,
     ActionEconomySettings,
@@ -39,6 +42,9 @@ from ..monster_factory_schemas import (
     GMProfileCreate,
     GMProfileOut,
     GMProfileUpdate,
+    MonsterLibraryCreate,
+    MonsterLibraryDetailOut,
+    MonsterLibraryUpdate,
     MonsterStatBlockOut,
     PagedEncountersOut,
     PagedTemplatesOut,
@@ -47,6 +53,11 @@ from ..monster_factory_schemas import (
     SavedEncounterMonsterOut,
     SavedEncounterOut,
     SavedEncounterSummaryOut,
+)
+from ..monster_factory.calculators.derived_actions import (
+    DerivedActionSource,
+    DerivedActionTurnEntry,
+    build_derived_actions_text,
 )
 from ..monster_factory.calculators.encounter_orchestrator import (
     EncounterCompositionSlot,
@@ -766,6 +777,327 @@ def delete_monster_template(template_id: str, db: Session = Depends(get_db)) -> 
     db.delete(template)
     db.commit()
     return Response(status_code=204)
+
+
+# ── Monster Library (Combat Planner rework Task 3.2) ──────────────────────────
+
+_CUSTOM_ROLE_NAME = "Custom"
+
+
+def _get_or_create_custom_role(db: Session) -> CombatRoleArchetype:
+    """Placeholder role for a library monster created without picking a combat
+    role. combat_role_archetype_id is NOT NULL (every budget/auto-turn
+    calculator assumes a real role exists), so "role optional" is satisfied by
+    attaching this shared placeholder rather than loosening that constraint.
+    """
+    role = db.query(CombatRoleArchetype).filter(CombatRoleArchetype.name == _CUSTOM_ROLE_NAME).first()
+    if role:
+        return role
+    role = CombatRoleArchetype(
+        id=str(uuid.uuid4()), name=_CUSTOM_ROLE_NAME, action_weight=1.0,
+        hp_share_tier="medium", ac_profile="medium", damage_profile="medium",
+    )
+    db.add(role)
+    db.flush()
+    return role
+
+
+def _primary_standard_turn(monster_id: str, db: Session) -> CharacterCombatTurn | None:
+    return (
+        db.query(CharacterCombatTurn)
+        .options(selectinload(CharacterCombatTurn.line_items))
+        .filter(
+            CharacterCombatTurn.monster_stat_block_id == monster_id,
+            CharacterCombatTurn.turn_type == "standard",
+            CharacterCombatTurn.is_primary == True,  # noqa: E712
+        )
+        .first()
+    )
+
+
+def _turn_entries_grouped(turn: CharacterCombatTurn) -> list[DerivedActionTurnEntry]:
+    grouped: dict[str, int] = {}
+    order: list[str] = []
+    for li in sorted(turn.line_items, key=lambda li: (li.sort_order, li.id)):
+        name = li.entry_name
+        if name not in grouped:
+            grouped[name] = 0
+            order.append(name)
+        grouped[name] += li.quantity
+    return [DerivedActionTurnEntry(name=n, quantity=grouped[n]) for n in order]
+
+
+def _derived_action_sources(monster: MonsterStatBlock) -> list[DerivedActionSource]:
+    sources = sorted(monster.damage_sources, key=lambda s: (s.sort_order, s.id))
+    return [
+        DerivedActionSource(
+            name=s.name, kind=s.kind, range_text=s.range_text, attack_bonus=s.attack_bonus,
+            save_dc=s.save_dc, save_ability=s.save_ability, damage_type=s.damage_type,
+            average_damage=s.average_damage, dice_notation=s.dice_notation,
+        )
+        for s in sources
+    ]
+
+
+def _monster_library_detail(monster: MonsterStatBlock, db: Session) -> MonsterLibraryDetailOut:
+    primary_turn = _primary_standard_turn(monster.id, db)
+    turn_summary = get_turn_summary(primary_turn.id, db) if primary_turn else None
+    turn_entries = _turn_entries_grouped(primary_turn) if primary_turn else []
+    actions_text = build_derived_actions_text(
+        monster_name=monster.name,
+        monster_attack_bonus=monster.attack_bonus,
+        damage_sources=_derived_action_sources(monster),
+        primary_turn_entries=turn_entries,
+    )
+    damage_sources = sorted(monster.damage_sources, key=lambda s: (s.sort_order, s.id))
+    return MonsterLibraryDetailOut(
+        **MonsterStatBlockOut.model_validate(monster).model_dump(),
+        damage_sources=[DamageSourceRead.model_validate(s) for s in damage_sources],
+        primary_turn=turn_summary,
+        derived_actions_text=actions_text,
+    )
+
+
+def _library_usage(monster_id: str, db: Session) -> list[dict]:
+    encounters = (
+        db.query(SavedEncounter)
+        .join(SavedEncounterMonster, SavedEncounterMonster.saved_encounter_id == SavedEncounter.id)
+        .filter(SavedEncounterMonster.monster_stat_block_id == monster_id)
+        .distinct()
+        .all()
+    )
+    return [{"encounter_id": e.id, "name": e.name} for e in encounters]
+
+
+def _apply_library_fields(monster: MonsterStatBlock, body: MonsterLibraryCreate | MonsterLibraryUpdate) -> None:
+    is_update = isinstance(body, MonsterLibraryUpdate)
+    data = body.model_dump(exclude_unset=is_update, exclude={"legendary_actions", "lair_actions"})
+    if "tags" in data and data["tags"] is not None:
+        data["tags"] = [normalize_tag(t) for t in data["tags"]]
+    for field, value in data.items():
+        setattr(monster, field, value)
+
+    if not is_update or "legendary_actions" in body.model_fields_set:
+        actions = body.legendary_actions or []
+        monster.legendary_actions = [a.model_dump() for a in actions] or None
+        monster.has_legendary_actions = bool(actions)
+    if not is_update or "lair_actions" in body.model_fields_set:
+        actions = body.lair_actions or []
+        monster.lair_actions = [a.model_dump() for a in actions] or None
+        monster.has_lair_actions = bool(actions)
+
+
+@router.get("/monsters", response_model=PagedTemplatesOut)
+def list_library_monsters(
+    q: str | None = Query(None),
+    tag: str | None = Query(None),
+    include_local: bool = Query(False),
+    page: int = Query(1, ge=1),
+    per_page: int = Query(20, ge=1, le=100),
+    db: Session = Depends(get_db),
+) -> PagedTemplatesOut:
+    query = db.query(MonsterStatBlock)
+    if not include_local:
+        query = query.filter(MonsterStatBlock.is_saved_template == True)  # noqa: E712
+    if q:
+        query = query.filter(MonsterStatBlock.name.ilike(f"%{q}%"))
+    monsters = query.order_by(MonsterStatBlock.name).all()
+
+    if tag:
+        tag_norm = normalize_tag(tag)
+        monsters = [m for m in monsters if m.tags and tag_norm in m.tags]
+
+    total = len(monsters)
+    offset = (page - 1) * per_page
+    page_items = monsters[offset:offset + per_page]
+    return PagedTemplatesOut(
+        items=[MonsterStatBlockOut.model_validate(m) for m in page_items],
+        total=total, page=page, per_page=per_page,
+    )
+
+
+@router.post("/monsters", response_model=MonsterLibraryDetailOut, status_code=201)
+def create_library_monster(body: MonsterLibraryCreate, db: Session = Depends(get_db)):
+    role_id = body.combat_role_archetype_id
+    if role_id:
+        if not db.query(CombatRoleArchetype).filter(CombatRoleArchetype.id == role_id).first():
+            return _mf_error(404, "ROLE_NOT_FOUND", f"Combat role {role_id!r} not found")
+    else:
+        role_id = _get_or_create_custom_role(db).id
+
+    if body.creature_archetype_id and not db.query(CreatureArchetype).filter(
+        CreatureArchetype.id == body.creature_archetype_id
+    ).first():
+        return _mf_error(404, "CREATURE_ARCHETYPE_NOT_FOUND",
+                         f"Creature archetype {body.creature_archetype_id!r} not found")
+
+    monster = MonsterStatBlock(
+        id=str(uuid.uuid4()), combat_role_archetype_id=role_id,
+        is_saved_template=True, origin="manual",
+    )
+    _apply_library_fields(monster, body)
+    monster.combat_role_archetype_id = role_id  # _apply_library_fields may have overwritten it with None
+    db.add(monster)
+    db.commit()
+    db.refresh(monster)
+    return _monster_library_detail(monster, db)
+
+
+@router.get("/monsters/{monster_id}", response_model=MonsterLibraryDetailOut)
+def get_library_monster(monster_id: str, db: Session = Depends(get_db)):
+    monster = db.query(MonsterStatBlock).filter(MonsterStatBlock.id == monster_id).first()
+    if not monster:
+        return _mf_error(404, "MONSTER_NOT_FOUND", f"Monster {monster_id!r} not found")
+    return _monster_library_detail(monster, db)
+
+
+@router.put("/monsters/{monster_id}", response_model=MonsterLibraryDetailOut)
+def update_library_monster(monster_id: str, body: MonsterLibraryUpdate, db: Session = Depends(get_db)):
+    monster = db.query(MonsterStatBlock).filter(MonsterStatBlock.id == monster_id).first()
+    if not monster:
+        return _mf_error(404, "MONSTER_NOT_FOUND", f"Monster {monster_id!r} not found")
+
+    if body.combat_role_archetype_id is not None and not db.query(CombatRoleArchetype).filter(
+        CombatRoleArchetype.id == body.combat_role_archetype_id
+    ).first():
+        return _mf_error(404, "ROLE_NOT_FOUND", f"Combat role {body.combat_role_archetype_id!r} not found")
+    if body.creature_archetype_id is not None and not db.query(CreatureArchetype).filter(
+        CreatureArchetype.id == body.creature_archetype_id
+    ).first():
+        return _mf_error(404, "CREATURE_ARCHETYPE_NOT_FOUND",
+                         f"Creature archetype {body.creature_archetype_id!r} not found")
+
+    _apply_library_fields(monster, body)
+    db.commit()
+    db.refresh(monster)
+    return _monster_library_detail(monster, db)
+
+
+@router.delete("/monsters/{monster_id}")
+def delete_library_monster(monster_id: str, db: Session = Depends(get_db)):
+    monster = db.query(MonsterStatBlock).filter(MonsterStatBlock.id == monster_id).first()
+    if not monster:
+        return _mf_error(404, "MONSTER_NOT_FOUND", f"Monster {monster_id!r} not found")
+    usage = _library_usage(monster_id, db)
+    if usage:
+        return JSONResponse(
+            status_code=409,
+            content={
+                "error": "MONSTER_IN_USE",
+                "detail": "Monster is referenced by a planned combat",
+                "usage": usage,
+            },
+        )
+    db.delete(monster)
+    db.commit()
+    return {"deleted": True, "id": monster_id}
+
+
+@router.post("/monsters/{monster_id}/duplicate", response_model=MonsterLibraryDetailOut, status_code=201)
+def duplicate_library_monster(monster_id: str, db: Session = Depends(get_db)):
+    monster = db.query(MonsterStatBlock).filter(MonsterStatBlock.id == monster_id).first()
+    if not monster:
+        return _mf_error(404, "MONSTER_NOT_FOUND", f"Monster {monster_id!r} not found")
+
+    copy = MonsterStatBlock(
+        id=str(uuid.uuid4()),
+        name=f"{monster.name} (copy)",
+        creature_archetype_id=monster.creature_archetype_id,
+        combat_role_archetype_id=monster.combat_role_archetype_id,
+        gm_profile_id=monster.gm_profile_id,
+        is_boss=monster.is_boss,
+        level_tier=monster.level_tier,
+        hp=monster.hp, ac=monster.ac, attack_bonus=monster.attack_bonus, save_dc=monster.save_dc,
+        speed=monster.speed,
+        str_score=monster.str_score, dex_score=monster.dex_score, con_score=monster.con_score,
+        int_score=monster.int_score, wis_score=monster.wis_score, cha_score=monster.cha_score,
+        damage_immunities=monster.damage_immunities, damage_resistances=monster.damage_resistances,
+        condition_immunities=monster.condition_immunities,
+        has_legendary_actions=monster.has_legendary_actions,
+        legendary_action_count=monster.legendary_action_count,
+        has_lair_actions=monster.has_lair_actions,
+        legendary_actions=monster.legendary_actions, lair_actions=monster.lair_actions,
+        is_saved_template=monster.is_saved_template,
+        primary_turn_mode=monster.primary_turn_mode,
+        image_url=monster.image_url,
+        tags=list(monster.tags),
+        notes=monster.notes,
+        origin="fork",
+    )
+    db.add(copy)
+    db.flush()
+
+    source_id_map: dict[int, int] = {}
+    for source in monster.damage_sources:
+        new_source = DamageSource(
+            monster_stat_block_id=copy.id, name=source.name, kind=source.kind,
+            usage_type=source.usage_type, damage_dice_count=source.damage_dice_count,
+            damage_die_size=source.damage_die_size, flat_modifier=source.flat_modifier,
+            average_override=source.average_override, damage_type=source.damage_type,
+            range_text=source.range_text, attack_bonus=source.attack_bonus, save_dc=source.save_dc,
+            save_ability=source.save_ability, notes=source.notes, sort_order=source.sort_order,
+        )
+        db.add(new_source)
+        db.flush()
+        source_id_map[source.id] = new_source.id
+
+    for turn in monster.combat_turns:
+        new_turn = CharacterCombatTurn(
+            monster_stat_block_id=copy.id, name=turn.name, turn_type=turn.turn_type,
+            is_primary=turn.is_primary, notes=turn.notes, sort_order=turn.sort_order,
+        )
+        db.add(new_turn)
+        db.flush()
+        for li in turn.line_items:
+            db.add(CharacterCombatTurnLineItem(
+                turn_id=new_turn.id,
+                damage_source_id=source_id_map.get(li.damage_source_id) if li.damage_source_id else None,
+                name=li.name, dice_notation=li.dice_notation, average_damage=li.average_damage,
+                quantity=li.quantity, is_bonus_action=li.is_bonus_action, notes=li.notes,
+                sort_order=li.sort_order,
+            ))
+    db.commit()
+    db.refresh(copy)
+    return _monster_library_detail(copy, db)
+
+
+@router.post("/monsters/{monster_id}/save-to-library", response_model=MonsterLibraryDetailOut)
+def save_monster_to_library(monster_id: str, db: Session = Depends(get_db)):
+    monster = db.query(MonsterStatBlock).filter(MonsterStatBlock.id == monster_id).first()
+    if not monster:
+        return _mf_error(404, "MONSTER_NOT_FOUND", f"Monster {monster_id!r} not found")
+    monster.is_saved_template = True
+    db.commit()
+    db.refresh(monster)
+    return _monster_library_detail(monster, db)
+
+
+_ALLOWED_MONSTER_IMAGE_TYPES = {"image/jpeg", "image/png", "image/gif", "image/webp"}
+_MAX_MONSTER_IMAGE_BYTES = 10 * 1024 * 1024
+
+
+@router.post("/monsters/{monster_id}/image")
+async def upload_monster_image(
+    monster_id: str, file: UploadFile = File(...), db: Session = Depends(get_db)
+):
+    """Upload using the same r2 mechanism as the generic /images router, but as
+    a single call that also sets the monster's image_url (no separate PUT)."""
+    monster = db.query(MonsterStatBlock).filter(MonsterStatBlock.id == monster_id).first()
+    if not monster:
+        return _mf_error(404, "MONSTER_NOT_FOUND", f"Monster {monster_id!r} not found")
+    if file.content_type not in _ALLOWED_MONSTER_IMAGE_TYPES:
+        return _mf_error(415, "UNSUPPORTED_IMAGE_TYPE", "Only JPEG, PNG, GIF, and WebP images are accepted.")
+    data = await file.read()
+    if len(data) > _MAX_MONSTER_IMAGE_BYTES:
+        return _mf_error(413, "IMAGE_TOO_LARGE", "File must be 10 MB or smaller.")
+    try:
+        object_key = r2.upload_file(data, file.filename or "upload", file.content_type, "monsters")
+    except Exception as exc:
+        return _mf_error(502, "IMAGE_UPLOAD_FAILED", f"Storage upload failed: {exc}")
+    public_base = os.environ.get("R2_PUBLIC_URL", "").rstrip("/")
+    monster.image_url = f"{public_base}/{object_key}"
+    db.commit()
+    return {"image_url": monster.image_url}
 
 
 # ── Monster damage sources (Combat Planner rework Task 3.1) ──────────────────

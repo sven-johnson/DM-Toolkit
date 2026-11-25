@@ -821,7 +821,7 @@ Do not write any code until I approve the plan.
 
 ### Task 3.2 - Monster Library API
 
-**Status:** [ ] Not started
+**Status:** [x] Complete
 
 **Depends on:** Tasks 1.4, 3.1 complete
 
@@ -863,13 +863,13 @@ Do not write any code until I approve the plan.
 ```
 
 **Completion Criteria:**
-- [ ] Library CRUD, search, tag filter, pagination work
-- [ ] Delete blocked when referenced by a planned combat
-- [ ] Duplicate copies damage sources and turns
-- [ ] Image upload works like wiki images
-- [ ] Derived actions text and multiattack line generated correctly
-- [ ] external_id exposed on detail responses
-- [ ] Tests pass
+- [x] Library CRUD, search, tag filter, pagination work
+- [x] Delete blocked when referenced by a planned combat
+- [x] Duplicate copies damage sources and turns
+- [x] Image upload works like wiki images
+- [x] Derived actions text and multiattack line generated correctly
+- [x] external_id exposed on detail responses
+- [x] Tests pass
 
 ---
 
