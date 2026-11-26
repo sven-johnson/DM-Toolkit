@@ -200,6 +200,21 @@ export function useDeleteEncounterEntry(encounterId: string) {
   })
 }
 
+/** "Duplicate as new monster" -- forks the entry's monster as a combat-local
+ * copy and relinks the entry to it, leaving the original untouched. */
+export function useForkEncounterEntry(encounterId: string) {
+  const queryClient = useQueryClient()
+  return useMutation<EntryWriteResult, Error, string>({
+    mutationFn: async (entryId) => {
+      const { data } = await apiClient.post<EntryWriteResult>(`${BASE}/${encounterId}/entries/${entryId}/fork`)
+      return data
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: _encounterKey(encounterId) })
+    },
+  })
+}
+
 export function useReorderEncounterEntries(encounterId: string) {
   const queryClient = useQueryClient()
   return useMutation<EntryWriteResult, Error, EncounterEntryReorderItem[]>({

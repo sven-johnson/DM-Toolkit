@@ -1,7 +1,8 @@
 import { useEffect } from 'react'
-import { band, computeBudget, computeTally, DEFAULT_TOLERANCE_PCT } from '../../lib/combatBudget'
-import type { AllocationEntry, BudgetBand, TallyResult } from '../../lib/combatBudget'
+import { band, DEFAULT_TOLERANCE_PCT } from '../../lib/combatBudget'
+import type { BudgetBand } from '../../lib/combatBudget'
 import type { SavedEncounter } from '../../types/plannedCombat'
+import { getEncounterTally } from './encounterTally'
 import './PlannedCombat.css'
 
 const BAND_META: Record<BudgetBand, { label: string; icon: string; className: string }> = {
@@ -12,19 +13,6 @@ const BAND_META: Record<BudgetBand, { label: string; icon: string; className: st
 
 function fmt(n: number | null, digits = 1): string {
   return n === null ? '—' : n.toFixed(digits)
-}
-
-function allocationEntriesFrom(encounter: SavedEncounter): AllocationEntry[] {
-  return encounter.encounter_monsters.map((m) => {
-    const resolved = encounter.resolved_entries[m.id]
-    return {
-      entry_id: m.id,
-      count: m.count,
-      hp_each: resolved ? Number(resolved.hp_each.value) : 0,
-      hp_locked: m.hp_locked,
-      damage_per_round_each: resolved ? Number(resolved.damage_per_round.value) : 0,
-    }
-  })
 }
 
 function Meter({
@@ -53,30 +41,9 @@ function Meter({
 }
 
 export function TallyStrip({ encounter }: { encounter: SavedEncounter }) {
-  const party = {
-    party_size: encounter.party_size,
-    total_hp: encounter.party_total_hp,
-    lowest_hp: encounter.party_lowest_hp,
-    avg_ac: encounter.party_avg_ac,
-    avg_attack_bonus: encounter.party_avg_attack_bonus,
-    party_nova: encounter.party_nova_damage,
-    party_sustained: encounter.party_sustained_damage,
-  }
-  const settings = {
-    nova_rounds: Number(encounter.nova_rounds),
-    sustained_rounds: Number(encounter.sustained_rounds),
-    tpk_rounds: Number(encounter.tpk_rounds),
-    target_player_hit_pct: encounter.target_player_hit_pct,
-    target_monster_hit_pct: encounter.target_monster_hit_pct,
-  }
-  const entries = allocationEntriesFrom(encounter)
-
-  const clientTally = computeTally(party, settings, entries, encounter.model_adjustments)
-  const budget = computeBudget(party, settings, encounter.model_adjustments)
-
-  const serverTally = encounter.tally
-  const tally: TallyResult = serverTally ?? clientTally
+  const { tally, clientTally, budget } = getEncounterTally(encounter)
   const t = tally.adjusted
+  const serverTally = encounter.tally
 
   useEffect(() => {
     if (!serverTally || !import.meta.env.DEV) return
@@ -91,12 +58,13 @@ export function TallyStrip({ encounter }: { encounter: SavedEncounter }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [serverTally, clientTally.adjusted.allocated_hp, clientTally.adjusted.monster_damage_per_round])
 
+  const tpkRounds = Number(encounter.tpk_rounds)
   const roundsToTpkPct = t.rounds_to_tpk_current !== null
-    ? (t.rounds_to_tpk_current / settings.tpk_rounds) * 100
+    ? (t.rounds_to_tpk_current / tpkRounds) * 100
     : null
   const roundsToTpkBand = band(roundsToTpkPct, DEFAULT_TOLERANCE_PCT)
 
-  const plannedTotalRounds = settings.nova_rounds + settings.sustained_rounds
+  const plannedTotalRounds = Number(encounter.nova_rounds) + Number(encounter.sustained_rounds)
   const roundsToClearPct = t.rounds_to_clear_current !== null
     ? (t.rounds_to_clear_current / plannedTotalRounds) * 100
     : null
@@ -120,7 +88,7 @@ export function TallyStrip({ encounter }: { encounter: SavedEncounter }) {
       <Meter
         label="Rounds to TPK"
         value={t.rounds_to_tpk_current}
-        budgetValue={settings.tpk_rounds}
+        budgetValue={tpkRounds}
         band={roundsToTpkBand}
         valueDigits={1}
       />

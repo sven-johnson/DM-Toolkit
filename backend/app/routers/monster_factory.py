@@ -1185,6 +1185,35 @@ def update_encounter_entry(
     return EntryWriteOut(entry=entry_out, tally=compute_encounter_tally(encounter, db))
 
 
+@router.post("/encounters/{encounter_id}/entries/{entry_id}/fork", response_model=EntryWriteOut, status_code=201)
+def fork_encounter_entry_monster(encounter_id: str, entry_id: str, db: Session = Depends(get_db)):
+    """Duplicate this entry's monster as a combat-local monster and relink the
+    entry to the copy, leaving the original (library or not) untouched --
+    "Duplicate as new monster" for one-off tweaks (Combat Planner rework
+    Task 4.6)."""
+    encounter, error = _get_encounter_or_404(encounter_id, db)
+    if error:
+        return error
+    entry, error = _get_entry_or_404(encounter_id, entry_id, db)
+    if error:
+        return error
+
+    old_monster = entry.monster_stat_block
+    copy = copy_monster_stat_block(
+        old_monster, db, name=f"{old_monster.name} (combat copy)", is_saved_template=False,
+    )
+    entry.monster_stat_block_id = copy.id
+    db.flush()
+    if not old_monster.is_saved_template:
+        db.query(MonsterStatBlock).filter(MonsterStatBlock.id == old_monster.id).delete()
+    db.commit()
+    encounter, error = _get_encounter_or_404(encounter_id, db)
+    entry_out = SavedEncounterMonsterOut.model_validate(
+        next(e for e in encounter.encounter_monsters if e.id == entry_id), from_attributes=True
+    )
+    return EntryWriteOut(entry=entry_out, tally=compute_encounter_tally(encounter, db))
+
+
 @router.delete("/encounters/{encounter_id}/entries/{entry_id}", response_model=EntryWriteOut)
 def delete_encounter_entry(encounter_id: str, entry_id: str, db: Session = Depends(get_db)):
     encounter, error = _get_encounter_or_404(encounter_id, db)

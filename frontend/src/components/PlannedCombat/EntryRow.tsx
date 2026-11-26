@@ -1,0 +1,173 @@
+import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { shareToHpEach } from '../../lib/combatBudget'
+import type { PerEntryTally } from '../../lib/combatBudget'
+import {
+  useDeleteEncounterEntry,
+  useForkEncounterEntry,
+  useUpdateEncounterEntry,
+} from '../../hooks/usePlannedCombat'
+import type { EncounterEntryUpdateInput, ResolvedMonster, SavedEncounterMonster } from '../../types/plannedCombat'
+
+interface Props {
+  encounterId: string
+  entry: SavedEncounterMonster
+  resolved: ResolvedMonster | undefined
+  perEntryTally: PerEntryTally | undefined
+  hpBudget: number
+}
+
+export function EntryRow({ encounterId, entry, resolved, perEntryTally, hpBudget }: Props) {
+  const updateEntry = useUpdateEncounterEntry(encounterId)
+  const deleteEntry = useDeleteEncounterEntry(encounterId)
+  const forkEntry = useForkEncounterEntry(encounterId)
+
+  const resolvedHpEach = resolved ? Number(resolved.hp_each.value) : 0
+  const sharePct = perEntryTally?.hp_share_pct ?? 0
+
+  function fieldValues() {
+    return { count: entry.count, hpEach: resolvedHpEach, share: sharePct, notes: entry.notes ?? '' }
+  }
+
+  const [fields, setFields] = useState(fieldValues)
+  const { count, hpEach, share, notes } = fields
+
+  const pendingRef = useRef<Partial<EncounterEntryUpdateInput>>({})
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    setFields(fieldValues())
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entry.count, resolvedHpEach, sharePct, entry.notes])
+
+  useEffect(() => () => {
+    if (timerRef.current) clearTimeout(timerRef.current)
+  }, [])
+
+  function scheduleSave(patch: Partial<EncounterEntryUpdateInput>) {
+    Object.assign(pendingRef.current, patch)
+    if (timerRef.current) clearTimeout(timerRef.current)
+    timerRef.current = setTimeout(() => {
+      const payload = pendingRef.current
+      pendingRef.current = {}
+      updateEntry.mutate({ entryId: entry.id, ...payload })
+    }, 600)
+  }
+
+  function onCountChange(value: number) {
+    setFields((prev) => ({ ...prev, count: value }))
+    scheduleSave({ count: value })
+  }
+
+  function onHpEachChange(value: number) {
+    setFields((prev) => ({ ...prev, hpEach: value }))
+    scheduleSave({ hp_each: value })
+  }
+
+  function onShareChange(value: number) {
+    const computed = shareToHpEach(value, count, hpBudget)
+    setFields((prev) => ({ ...prev, share: value, hpEach: computed }))
+    scheduleSave({ hp_each: computed })
+  }
+
+  function onNotesChange(value: string) {
+    setFields((prev) => ({ ...prev, notes: value }))
+    scheduleSave({ notes: value })
+  }
+
+  function onLockToggle(checked: boolean) {
+    updateEntry.mutate({ entryId: entry.id, hp_locked: checked })
+  }
+
+  const monster = entry.monster_stat_block
+  const name = resolved?.name.value ?? monster.name
+  const groupHp = perEntryTally?.group_hp ?? count * hpEach
+  const groupDamage = perEntryTally?.group_damage ?? null
+  const damagePerHp = perEntryTally?.damage_per_hp ?? null
+
+  return (
+    <tr className="pcb-entry-row">
+      <td className="pcb-entry-name-cell">
+        <span>{name}</span>
+        <div className="pcb-entry-actions">
+          <Link to={`/monsters/${monster.id}`} target="_blank" rel="noreferrer" title="Open stat block">
+            Stat block
+          </Link>
+          <Link to={`/monsters/${monster.id}/edit`} target="_blank" rel="noreferrer" title="Edit monster">
+            Edit
+          </Link>
+          <button type="button" className="btn-ghost" onClick={() => forkEntry.mutate(entry.id)}>
+            Duplicate as new monster
+          </button>
+          <button
+            type="button"
+            className="btn-ghost"
+            title="Remove entry"
+            onClick={() => deleteEntry.mutate(entry.id)}
+          >
+            Remove
+          </button>
+        </div>
+        {monster.is_saved_template && (
+          <p className="pcb-entry-notice">
+            This edits the library monster. Use "Duplicate as new monster" for changes that apply to this
+            combat only.
+          </p>
+        )}
+      </td>
+      <td>
+        <input
+          className="input pcb-entry-input"
+          type="number"
+          min={1}
+          value={count}
+          onChange={(e) => onCountChange(Number(e.target.value))}
+          aria-label={`Count for ${name}`}
+        />
+      </td>
+      <td>
+        <input
+          className="input pcb-entry-input"
+          type="number"
+          min={1}
+          value={hpEach}
+          onChange={(e) => onHpEachChange(Number(e.target.value))}
+          aria-label={`HP each for ${name}`}
+        />
+      </td>
+      <td>{groupHp}</td>
+      <td>
+        <input
+          className="input pcb-entry-input"
+          type="number"
+          min={0}
+          max={100}
+          step={0.1}
+          value={Number(share.toFixed(1))}
+          onChange={(e) => onShareChange(Number(e.target.value))}
+          aria-label={`Share of HP budget for ${name}`}
+        />
+        %
+      </td>
+      <td>
+        <input
+          type="checkbox"
+          checked={entry.hp_locked}
+          onChange={(e) => onLockToggle(e.target.checked)}
+          aria-label={`Lock ${name}`}
+        />
+      </td>
+      <td>{groupDamage !== null ? groupDamage.toFixed(1) : '—'}</td>
+      <td>{damagePerHp !== null ? damagePerHp.toFixed(2) : '—'}</td>
+      <td>
+        <input
+          className="input pcb-entry-input pcb-entry-notes"
+          value={notes}
+          onChange={(e) => onNotesChange(e.target.value)}
+          placeholder="Notes"
+          aria-label={`Notes for ${name}`}
+        />
+      </td>
+    </tr>
+  )
+}

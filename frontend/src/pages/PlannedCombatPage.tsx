@@ -6,6 +6,7 @@ import { useCreatePlannedCombat, usePlannedCombat, useUpdatePlannedCombat } from
 import { BudgetPanel } from '../components/PlannedCombat/BudgetPanel'
 import { PartyStrip } from '../components/PlannedCombat/PartyStrip'
 import { TallyStrip } from '../components/PlannedCombat/TallyStrip'
+import { EntriesSection } from '../components/PlannedCombat/EntriesSection'
 import './PlannedCombatPage.css'
 
 export function PlannedCombatPage() {
@@ -93,10 +94,7 @@ export function PlannedCombatPage() {
       <PartyStrip encounter={encounter} />
       <BudgetPanel encounter={encounter} gmProfileId={encounter.gm_profile_id ?? defaultProfile?.id ?? null} />
 
-      <section className="pcb-entries-placeholder">
-        <h2>Entries</h2>
-        <p className="empty-state">Monster entries and HP allocation — coming in Task 4.6.</p>
-      </section>
+      <EntriesSection encounter={encounter} />
     </div>
   )
 }

@@ -189,10 +189,239 @@
   font-style: italic;
 }
 
-/* ── Entries placeholder ──────────────────────────────────────────────────── */
+/* ── Entries section ──────────────────────────────────────────────────────── */
 
-.pcb-entries-placeholder {
-  border: 1px dashed var(--border);
+.pcb-entries-section {
+  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  padding: 1.5rem;
+  padding: 1.25rem;
+}
+
+/* ── Allocation bar ───────────────────────────────────────────────────────── */
+
+.pcb-allocation-bar-wrap { margin-bottom: 1rem; }
+
+.pcb-allocation-bar {
+  display: flex;
+  width: 100%;
+  height: 28px;
+  border-radius: var(--radius);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--bg-input);
+}
+
+.pcb-allocation-segment {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  font-size: 0.72rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pcb-allocation-segment--unallocated {
+  background: repeating-linear-gradient(45deg, var(--bg-input), var(--bg-input) 6px, var(--border) 6px, var(--border) 12px);
+  color: var(--text-muted);
+}
+
+.pcb-allocation-segment--over {
+  background: repeating-linear-gradient(45deg, #c88c10, #c88c10 6px, #a8740a 6px, #a8740a 12px);
+}
+
+.pcb-allocation-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  list-style: none;
+  padding: 0;
+  margin: 0.5rem 0 0;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.pcb-allocation-legend li { display: flex; align-items: center; gap: 0.3rem; }
+
+.pcb-allocation-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+/* ── Distribute remainder ─────────────────────────────────────────────────── */
+
+.pcb-distribute-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 1rem;
+  flex-wrap: wrap;
+}
+
+.pcb-distribute-row label { font-size: 0.85rem; color: var(--text-muted); }
+
+/* ── Add entry combobox ───────────────────────────────────────────────────── */
+
+.pcb-add-entry-row { margin-top: 1rem; max-width: 420px; }
+
+.pcb-combobox { position: relative; }
+
+.pcb-combobox-list {
+  position: absolute;
+  z-index: 20;
+  top: 100%;
+  left: 0;
+  right: 0;
+  margin: 0.25rem 0 0;
+  padding: 0.25rem;
+  list-style: none;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.pcb-combobox-option {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0.4rem 0.5rem;
+  border: none;
+  background: none;
+  text-align: left;
+  border-radius: var(--radius);
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: var(--text);
+}
+
+.pcb-combobox-option:hover { background: var(--bg-input); }
+
+.pcb-combobox-option--create { color: var(--accent); font-weight: 500; }
+
+.pcb-combobox-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.pcb-combobox-thumb--placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-input);
+}
+
+.pcb-combobox-stats { margin-left: auto; color: var(--text-muted); font-size: 0.75rem; }
+
+/* ── Entries table ────────────────────────────────────────────────────────── */
+
+.pcb-entries-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  margin-bottom: 0.5rem;
+}
+
+.pcb-entries-table th,
+.pcb-entries-table td {
+  text-align: left;
+  padding: 0.4rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.pcb-entry-name-cell { min-width: 180px; }
+
+.pcb-entry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+  font-size: 0.72rem;
+}
+
+.pcb-entry-actions a { color: var(--accent); }
+
+.pcb-entry-actions .btn-ghost {
+  padding: 0.1rem 0.4rem;
+  font-size: 0.72rem;
+}
+
+.pcb-entry-notice {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  font-style: italic;
+  margin: 0.25rem 0 0;
+  max-width: 240px;
+}
+
+.pcb-entry-input { width: 70px; }
+
+.pcb-entry-notes { width: 140px; }
+
+/* ── Quick-create modal ───────────────────────────────────────────────────── */
+
+.pcb-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 200;
+}
+
+.pcb-modal {
+  background: var(--bg-card);
+  border-radius: var(--radius-lg);
+  padding: 1.25rem;
+  width: 100%;
+  max-width: 420px;
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+.pcb-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 1rem;
+}
+
+.pcb-modal-close {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 1rem;
+  color: var(--text-muted);
+}
+
+.pcb-quick-create-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.75rem;
+}
+
+.pcb-quick-create-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.pcb-modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 1.25rem;
 }

@@ -191,6 +191,47 @@ def test_cross_encounter_entry_rejected(client: TestClient, combat_role_id: str)
     assert resp.status_code == 404
 
 
+# ── Fork entry monster ("Duplicate as new monster") ────────────────────────────
+
+def test_fork_entry_monster_leaves_library_monster_untouched(client: TestClient, combat_role_id: str):
+    monster = _create_monster(client, combat_role_id)
+    encounter = _create_blank_encounter(client)
+    added = _add_entry(client, encounter["id"], monster["id"], hp_each=12)
+    entry_id = added["entry"]["id"]
+
+    resp = client.post(f"{MF}/encounters/{encounter['id']}/entries/{entry_id}/fork")
+    assert resp.status_code == 201, resp.text
+    body = resp.json()
+    forked_monster_id = body["entry"]["monster_stat_block"]["id"]
+    assert forked_monster_id != monster["id"]
+    assert body["entry"]["monster_stat_block"]["name"] == f"{monster['name']} (combat copy)"
+    assert body["entry"]["monster_stat_block"]["is_saved_template"] is False
+    assert body["entry"]["hp_each"] == 12
+
+    original = client.get(f"{MF}/monsters/{monster['id']}").json()
+    assert original["name"] == monster["name"]
+
+
+def test_fork_entry_monster_removes_previous_combat_local_copy(client: TestClient, combat_role_id: str):
+    encounter = _create_blank_encounter(client)
+    resp = client.post(f"{MF}/encounters/{encounter['id']}/entries", json={
+        "inline_monster": {
+            "name": "Throwaway", "hp": 5, "ac": 10, "attack_bonus": 1,
+            "combat_role_archetype_id": combat_role_id,
+        },
+        "count": 1,
+    })
+    entry_id = resp.json()["entry"]["id"]
+    first_monster_id = resp.json()["entry"]["monster_stat_block"]["id"]
+
+    resp = client.post(f"{MF}/encounters/{encounter['id']}/entries/{entry_id}/fork")
+    assert resp.status_code == 201, resp.text
+
+    resp = client.get(f"{MF}/monsters", params={"q": "Throwaway", "include_local": True})
+    ids = [m["id"] for m in resp.json()["items"]]
+    assert first_monster_id not in ids
+
+
 # ── Update / delete / list filters ─────────────────────────────────────────────
 
 def test_update_encounter_budget_fields_leaves_party_untouched(client: TestClient):

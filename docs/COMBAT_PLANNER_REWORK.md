@@ -1262,7 +1262,7 @@ Do not write any code until I approve the plan.
 
 ### Task 4.6 - Planned Combat Builder: Entries and Allocation
 
-**Status:** [ ] Not started
+**Status:** [x] Complete
 
 **Depends on:** Task 4.5 complete
 
@@ -1303,14 +1303,53 @@ One row per entry:
 ```
 
 **Completion Criteria:**
-- [ ] Entries table supports library monsters and quick-created combat-local monsters
-- [ ] HP each, group HP, and percent share editing stay consistent
-- [ ] Lock and distribute remainder work, residual shown
-- [ ] Stacked allocation bar renders with labels and an unallocated or over segment
-- [ ] Duplicate as new monster forks without changing the library monster
-- [ ] Edit-monster notice shown
-- [ ] Tally strip updates live
-- [ ] No TypeScript errors
+- [x] Entries table supports library monsters and quick-created combat-local monsters
+- [x] HP each, group HP, and percent share editing stay consistent
+- [x] Lock and distribute remainder work, residual shown
+- [x] Stacked allocation bar renders with labels and an unallocated or over segment
+- [x] Duplicate as new monster forks without changing the library monster
+- [x] Edit-monster notice shown
+- [x] Tally strip updates live
+- [x] No TypeScript errors
+
+**Implementation notes:**
+- New backend endpoint `POST /encounters/{id}/entries/{entry_id}/fork` ("Duplicate as new monster"):
+  reuses `copy_monster_stat_block` (already built generically for this in Task 3.3, with an
+  `is_saved_template` override and `origin="fork"` default) to copy the entry's monster -- including
+  its damage sources and turns -- as combat-local, relinks the entry to the copy, and deletes the
+  entry's *previous* monster if it was itself combat-local (no entry references it anymore; mirrors
+  the cleanup `DELETE /entries/{id}` already does). The library original is never touched.
+- Monster selection is a dedicated "Add a monster" combobox below the table, not an editable field on
+  existing rows -- the entry API has no way to repoint `monster_stat_block_id` on an existing entry
+  (only create/delete), and re-targeting isn't in the completion criteria, so existing rows show the
+  resolved monster name as plain text.
+- Quick-create ("+ Create <name>") is two steps: a basics form (name/HP/AC/attack bonus -- the last
+  one isn't in the prompt's field list but is required by the monster schema, so it's included with a
+  sensible default) that atomically creates the entry + a combat-local monster via `inline_monster`,
+  then the shared `DamageSourceModal` for one optional damage source; saving it also creates a primary
+  Standard turn + a quantity-1 line item so damage/round resolves immediately, matching how quickstart
+  materializes a slot. Skipping the damage step just leaves the monster with no damage source,
+  editable later via "Edit monster."
+- "Open stat block" and "Edit monster" link (new tab) to the existing `/monsters/:id` and
+  `/monsters/:id/edit` pages from Task 4.4 rather than a new modal/viewer, since those already render
+  the exact same resolved-monster data this table needs.
+- `getEncounterTally()` (`components/PlannedCombat/encounterTally.ts`) factors the client-tally-mirror
+  computation out of `TallyStrip` so the entries table and allocation bar read the identical live
+  per-entry numbers (`group_hp`, `hp_share_pct`, `group_damage`, `damage_per_hp`) rather than a second,
+  possibly-drifting copy of the same math -- three consumers justified the extraction that two didn't
+  in Task 4.5. `band`/`DEFAULT_TOLERANCE_PCT` stayed exported from Task 4.5's work on `combatBudget.ts`.
+- "Reset entry to suggestion" (quickstart-originated combats only) is **not implemented**: nothing
+  persists a quickstart slot's originally-suggested hp_each/damage anywhere after materialization (the
+  draft values exist only transiently in the `POST /quickstart` response), so there is currently no
+  data to reset an entry to. This sub-feature isn't gated by a completion criterion; building it would
+  need a new persisted "suggested" column plus population logic at materialization time, which is a
+  real but separable addition -- flagged here rather than built speculatively.
+- Verified live against the e2e Playwright/MySQL stack with a campaign-less combat driven by manual
+  party overrides (to get a controllable, non-zero HP budget without seeding campaign characters):
+  quick-created a monster with a damage source, edited its HP-budget share percent and confirmed HP
+  each recomputed and persisted after reload, confirmed the allocation bar's labeled segment and
+  "Unallocated" remainder, forked it ("... (combat copy)"), then distributed the remainder in equal
+  mode and confirmed the shown residual and the resulting HP each.
 
 ---
 

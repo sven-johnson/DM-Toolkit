@@ -36,6 +36,9 @@ function mockReferenceData() {
         has_complete_data: false, incomplete_characters: [], characters: [],
       }),
     ),
+    http.get(`${BASE}/monster-factory/monsters`, () =>
+      HttpResponse.json({ items: [], total: 0, page: 1, per_page: 8 }),
+    ),
   )
 }
 
