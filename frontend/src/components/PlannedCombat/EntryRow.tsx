@@ -8,6 +8,7 @@ import {
   useUpdateEncounterEntry,
 } from '../../hooks/usePlannedCombat'
 import type { EncounterEntryUpdateInput, ResolvedMonster, SavedEncounterMonster } from '../../types/plannedCombat'
+import { HitChanceCell } from './HitChanceCell'
 
 interface Props {
   encounterId: string
@@ -15,22 +16,35 @@ interface Props {
   resolved: ResolvedMonster | undefined
   perEntryTally: PerEntryTally | undefined
   hpBudget: number
+  ruleSystemId: number | null
+  partyAvgAttackBonus: number | null
+  partyAvgAc: number
+  targetPlayerHitPct: number
+  targetMonsterHitPct: number
 }
 
-export function EntryRow({ encounterId, entry, resolved, perEntryTally, hpBudget }: Props) {
+export function EntryRow({
+  encounterId, entry, resolved, perEntryTally, hpBudget, ruleSystemId,
+  partyAvgAttackBonus, partyAvgAc, targetPlayerHitPct, targetMonsterHitPct,
+}: Props) {
   const updateEntry = useUpdateEncounterEntry(encounterId)
   const deleteEntry = useDeleteEncounterEntry(encounterId)
   const forkEntry = useForkEncounterEntry(encounterId)
 
   const resolvedHpEach = resolved ? Number(resolved.hp_each.value) : 0
+  const resolvedAc = resolved ? Number(resolved.ac.value) : 0
+  const resolvedAttackBonus = resolved ? Number(resolved.attack_bonus.value) : 0
   const sharePct = perEntryTally?.hp_share_pct ?? 0
 
   function fieldValues() {
-    return { count: entry.count, hpEach: resolvedHpEach, share: sharePct, notes: entry.notes ?? '' }
+    return {
+      count: entry.count, hpEach: resolvedHpEach, share: sharePct, notes: entry.notes ?? '',
+      ac: resolvedAc, attackBonus: resolvedAttackBonus,
+    }
   }
 
   const [fields, setFields] = useState(fieldValues)
-  const { count, hpEach, share, notes } = fields
+  const { count, hpEach, share, notes, ac, attackBonus } = fields
 
   const pendingRef = useRef<Partial<EncounterEntryUpdateInput>>({})
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -38,7 +52,7 @@ export function EntryRow({ encounterId, entry, resolved, perEntryTally, hpBudget
   useEffect(() => {
     setFields(fieldValues())
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [entry.count, resolvedHpEach, sharePct, entry.notes])
+  }, [entry.count, resolvedHpEach, sharePct, entry.notes, resolvedAc, resolvedAttackBonus])
 
   useEffect(() => () => {
     if (timerRef.current) clearTimeout(timerRef.current)
@@ -73,6 +87,16 @@ export function EntryRow({ encounterId, entry, resolved, perEntryTally, hpBudget
   function onNotesChange(value: string) {
     setFields((prev) => ({ ...prev, notes: value }))
     scheduleSave({ notes: value })
+  }
+
+  function onAcChange(value: number) {
+    setFields((prev) => ({ ...prev, ac: value }))
+    scheduleSave({ ac_override: value })
+  }
+
+  function onAttackBonusChange(value: number) {
+    setFields((prev) => ({ ...prev, attackBonus: value }))
+    scheduleSave({ attack_bonus_override: value })
   }
 
   function onLockToggle(checked: boolean) {
@@ -114,6 +138,44 @@ export function EntryRow({ encounterId, entry, resolved, perEntryTally, hpBudget
             combat only.
           </p>
         )}
+      </td>
+      <td>
+        <input
+          className="input pcb-entry-input"
+          type="number"
+          value={ac}
+          onChange={(e) => onAcChange(Number(e.target.value))}
+          aria-label={`AC for ${name}`}
+        />
+        <HitChanceCell
+          ruleSystemId={ruleSystemId}
+          attackBonus={partyAvgAttackBonus}
+          defense={ac}
+          targetHitChancePct={targetPlayerHitPct}
+          label="Party hits about"
+          suggestLabel="Suggest AC"
+          direction="suggest-defense"
+          onSuggest={onAcChange}
+        />
+      </td>
+      <td>
+        <input
+          className="input pcb-entry-input"
+          type="number"
+          value={attackBonus}
+          onChange={(e) => onAttackBonusChange(Number(e.target.value))}
+          aria-label={`Attack bonus for ${name}`}
+        />
+        <HitChanceCell
+          ruleSystemId={ruleSystemId}
+          attackBonus={attackBonus}
+          defense={partyAvgAc}
+          targetHitChancePct={targetMonsterHitPct}
+          label="Hits average party AC about"
+          suggestLabel="Suggest bonus"
+          direction="suggest-attack-bonus"
+          onSuggest={onAttackBonusChange}
+        />
       </td>
       <td>
         <input

@@ -39,6 +39,10 @@ function mockReferenceData() {
     http.get(`${BASE}/monster-factory/monsters`, () =>
       HttpResponse.json({ items: [], total: 0, page: 1, per_page: 8 }),
     ),
+    http.get(`${BASE}/api/v1/rule-systems`, () =>
+      HttpResponse.json([{ id: 1, slug: 'dnd_5_5e', name: 'D&D 5.5e', version: '2024', is_default: true }]),
+    ),
+    http.get(`${BASE}/campaigns/:id`, () => HttpResponse.json({ id: 'camp-1', rule_system: null })),
   )
 }
 

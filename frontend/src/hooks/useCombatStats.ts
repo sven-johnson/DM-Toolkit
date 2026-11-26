@@ -8,6 +8,7 @@ import type {
   CreateTurnInput,
   PartySummaryOut,
   ReorderItemInput,
+  RuleSystemBrief,
   StatDefinition,
   StatOut,
   TurnLineItemSummary,
@@ -50,6 +51,79 @@ export function usePartySummary(campaignId: string | null | undefined) {
 }
 
 // ── Rule system reference data ────────────────────────────────────────────────
+
+export function useRuleSystems() {
+  return useQuery<RuleSystemBrief[]>({
+    queryKey: ['rule-systems'],
+    queryFn: async () => {
+      const { data } = await apiClient.get<RuleSystemBrief[]>('/api/v1/rule-systems')
+      return data
+    },
+  })
+}
+
+export function useDefaultRuleSystem() {
+  return useQuery<RuleSystemBrief[], Error, RuleSystemBrief | undefined>({
+    queryKey: ['rule-systems'],
+    queryFn: async () => {
+      const { data } = await apiClient.get<RuleSystemBrief[]>('/api/v1/rule-systems')
+      return data
+    },
+    select: (systems) => systems.find((s) => s.is_default),
+  })
+}
+
+/** Campaign-linked combats use the campaign's rule system; combats with no
+ * campaign (manual party override) fall back to the default rule system. */
+export function useEncounterRuleSystemId(campaignId: string | null): number | null {
+  const { data: campaign } = useCampaignDetail(campaignId)
+  const { data: defaultSystem } = useDefaultRuleSystem()
+  if (campaignId) return campaign?.rule_system?.id ?? null
+  return defaultSystem?.id ?? null
+}
+
+// ── Hit chance (Combat Planner rework Task 4.7) -- thin wrappers over the
+// rule system's own d20 math; never duplicate this logic in a component. ────
+
+export function useHitChance(
+  ruleSystemId: number | null | undefined, attackBonus: number | null, defense: number | null,
+) {
+  return useQuery<{ hit_chance: number }>({
+    queryKey: ['rule-system', ruleSystemId, 'hit-chance', attackBonus, defense],
+    queryFn: async () => {
+      const { data } = await apiClient.get<{ hit_chance: number }>(
+        `/api/v1/rule-systems/${ruleSystemId}/hit-chance`,
+        { params: { attack_bonus: attackBonus, defense } },
+      )
+      return data
+    },
+    enabled: !!ruleSystemId && attackBonus !== null && defense !== null,
+  })
+}
+
+export function useSuggestDefense() {
+  return useMutation<number, Error, { ruleSystemId: number; attackBonus: number; targetHitChance: number }>({
+    mutationFn: async ({ ruleSystemId, attackBonus, targetHitChance }) => {
+      const { data } = await apiClient.get<{ defense: number }>(
+        `/api/v1/rule-systems/${ruleSystemId}/suggest-defense`,
+        { params: { attack_bonus: attackBonus, target_hit_chance: targetHitChance } },
+      )
+      return data.defense
+    },
+  })
+}
+
+export function useSuggestAttackBonus() {
+  return useMutation<number, Error, { ruleSystemId: number; defense: number; targetHitChance: number }>({
+    mutationFn: async ({ ruleSystemId, defense, targetHitChance }) => {
+      const { data } = await apiClient.get<{ attack_bonus: number }>(
+        `/api/v1/rule-systems/${ruleSystemId}/suggest-attack-bonus`,
+        { params: { defense, target_hit_chance: targetHitChance } },
+      )
+      return data.attack_bonus
+    },
+  })
+}
 
 export function useStatDefinitions(ruleSystemId: number | null | undefined) {
   return useQuery<StatDefinition[]>({

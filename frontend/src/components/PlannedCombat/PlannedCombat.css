@@ -425,3 +425,70 @@
   gap: 0.5rem;
   margin-top: 1.25rem;
 }
+
+/* ── Hit chance tools (Task 4.7) ──────────────────────────────────────────── */
+
+.pcb-hit-chance {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  margin-top: 0.3rem;
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  max-width: 130px;
+}
+
+.pcb-suggest-btn {
+  padding: 0.1rem 0.4rem;
+  font-size: 0.68rem;
+  align-self: flex-start;
+}
+
+.pcb-party-attack-bonus {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-bottom: 1rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--bg-input);
+  border-radius: var(--radius);
+}
+
+.pcb-party-attack-bonus label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.pcb-party-attack-bonus input { width: 70px; }
+
+/* ── Warnings panel (Task 4.7) ────────────────────────────────────────────── */
+
+.pcb-warnings-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-bottom: 1.25rem;
+}
+
+.pcb-warning {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  background: color-mix(in srgb, #e6a817 12%, var(--bg-card));
+  border: 1px solid color-mix(in srgb, #e6a817 35%, var(--border));
+  border-radius: var(--radius);
+  padding: 0.5rem 0.75rem;
+  font-size: 0.82rem;
+  color: #c88c10;
+}
+
+.pcb-warning-dismiss {
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: inherit;
+  font-size: 0.78rem;
+  flex-shrink: 0;
+}

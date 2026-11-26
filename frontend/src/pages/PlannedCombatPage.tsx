@@ -7,6 +7,7 @@ import { BudgetPanel } from '../components/PlannedCombat/BudgetPanel'
 import { PartyStrip } from '../components/PlannedCombat/PartyStrip'
 import { TallyStrip } from '../components/PlannedCombat/TallyStrip'
 import { EntriesSection } from '../components/PlannedCombat/EntriesSection'
+import { WarningsPanel } from '../components/PlannedCombat/WarningsPanel'
 import './PlannedCombatPage.css'
 
 export function PlannedCombatPage() {
@@ -90,6 +91,8 @@ export function PlannedCombatPage() {
           onChange={(e) => handleNameChange(e.target.value)}
         />
       </div>
+
+      <WarningsPanel encounter={encounter} />
 
       <PartyStrip encounter={encounter} />
       <BudgetPanel encounter={encounter} gmProfileId={encounter.gm_profile_id ?? defaultProfile?.id ?? null} />

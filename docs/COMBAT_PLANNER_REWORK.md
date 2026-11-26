@@ -1355,7 +1355,7 @@ One row per entry:
 
 ### Task 4.7 - Hit Chance Tools and Warnings
 
-**Status:** [ ] Not started
+**Status:** [x] Complete
 
 **Depends on:** Task 4.6 complete
 
@@ -1385,12 +1385,49 @@ Warning copy is plain and specific, e.g. "Claw averages 31 damage, which is 94% 
 ```
 
 **Completion Criteria:**
-- [ ] AC and attack bonus cells show hit chance versus target
-- [ ] Suggest buttons fill overrides via the rule system
-- [ ] Missing party attack bonus has a clear input path
-- [ ] All four warning types render, dismissible, non-blocking
-- [ ] No rule math duplicated in components
-- [ ] No TypeScript errors
+- [x] AC and attack bonus cells show hit chance versus target
+- [x] Suggest buttons fill overrides via the rule system
+- [x] Missing party attack bonus has a clear input path
+- [x] All four warning types render, dismissible, non-blocking
+- [x] No rule math duplicated in components
+- [x] No TypeScript errors
+
+**Implementation notes:**
+- No endpoint exposed the rule system's `compute_hit_chance` / `suggest_defense_for_hit_chance` /
+  `suggest_attack_bonus_for_hit_chance` methods (they existed on `AbstractRuleSystem` already, unused
+  by any router) -- added `GET /api/v1/rule-systems/{id}/hit-chance`, `.../suggest-defense`, and
+  `.../suggest-attack-bonus` as thin wrappers, resolving the DB `rule_system_id` to its slug and
+  loading the implementation via the existing `get_rule_system` loader. The frontend never computes a
+  d20 percentage itself -- `HitChanceCell` always reads `useHitChance`'s API result.
+- `useEncounterRuleSystemId` (new, `useCombatStats.ts`) resolves which rule system's math to use:
+  the campaign's own rule system for campaign-linked combats (`useCampaignDetail`), falling back to
+  the registry's default for combats with no campaign (manual override).
+- Added the AC and Attack Bonus columns to the Task 4.6 entries table (not present there -- that
+  task's column list predated this one's requirements), each an editable override input plus a
+  `HitChanceCell` reading the live percentage and a Suggest button.
+- The "party average attack bonus unknown" input writes `party_avg_attack_bonus` through the same
+  `EncounterUpdateInput` field Task 4.5 added for manual party overrides -- no new write path needed,
+  just surfaced conditionally in `EntriesSection` whenever it's null (which includes every blank combat
+  until a campaign refresh or this input sets it, not only manual-override ones).
+- All four warning types are computed from data the page already has, except the one-shot check:
+  nothing in `resolved_entries` breaks a monster's damage down by individual source, so
+  `OneShotEntryCheck` fetches each unique monster's damage sources directly (one component per
+  monster, reporting a finding back to `WarningsPanel` via callback, since the number of monsters
+  varies and hooks can't be called in a variable-length loop) and uses each source's own
+  `average_damage` -- already computed server-side, so no dice math is duplicated here either. The
+  one-shot warning respects the GM profile's `warn_one_shot_risk` toggle and
+  `one_shot_prevention_threshold`; the other three warning types aren't gated by a setting. When the
+  lowest-HP character is known (campaign-linked combat with a complete party summary) the warning
+  names them, matching the spec's example copy; otherwise it falls back to "the party's lowest HP
+  (N HP)" since there's no character to name for a manual-override combat.
+- Dismissal is session-only (component state), not persisted -- re-opening the combat shows every
+  still-applicable warning again, which seems like the right default for numbers that can change on
+  every edit.
+- Verified live against the e2e Playwright/MySQL stack: a manual-override combat with the attack-bonus
+  input filled in, a quick-created monster whose AC/attack-bonus cells showed the correct percentages
+  against the configured targets, "Suggest AC" filling the exact value the d20 formula predicts, the
+  one-shot warning firing for a 6d10 Greatclub against a 33 HP party floor, and a second monster with
+  no damage source triggering (and then dismissing) the empty-round warning.
 
 ---
 

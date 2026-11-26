@@ -51,6 +51,11 @@ function renderRow(props: Partial<Parameters<typeof EntryRow>[0]> = {}) {
     resolved: makeResolved(),
     perEntryTally: { group_hp: 20, hp_share_pct: 50, group_damage: 10, damage_per_hp: 0.5 } as PerEntryTally,
     hpBudget: 40,
+    ruleSystemId: null,
+    partyAvgAttackBonus: 6,
+    partyAvgAc: 15,
+    targetPlayerHitPct: 55,
+    targetMonsterHitPct: 60,
   }
   return render(
     <QueryClientProvider client={qc}>
@@ -128,6 +133,48 @@ test('removing an entry calls delete', async () => {
   renderRow()
   fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
   await waitFor(() => expect(deleted).toBe(true))
+})
+
+test('shows the AC and attack bonus hit-chance cells and lets AC be edited', async () => {
+  let saved: Record<string, unknown> | null = null
+  server.use(
+    http.get(`${BASE}/api/v1/rule-systems/:id/hit-chance`, ({ request }) => {
+      const url = new URL(request.url)
+      const defense = Number(url.searchParams.get('defense'))
+      return HttpResponse.json({ hit_chance: defense === 13 ? 0.55 : 0.6 })
+    }),
+    http.put(`${BASE}/monster-factory/encounters/:id/entries/:entryId`, async ({ request }) => {
+      saved = (await request.json()) as Record<string, unknown>
+      return HttpResponse.json({ entry: makeEntry(), tally: null })
+    }),
+  )
+  renderRow({ ruleSystemId: 1 })
+
+  await waitFor(() => {
+    expect(screen.getByText(/Party hits about 55% \(target 55%\)/)).toBeInTheDocument()
+  })
+  expect(screen.getByText(/Hits average party AC about 60% \(target 60%\)/)).toBeInTheDocument()
+
+  fireEvent.change(screen.getByLabelText('AC for Goblin'), { target: { value: '16' } })
+  await waitFor(() => expect(saved).toEqual({ ac_override: 16 }), { timeout: 2000 })
+})
+
+test('clicking Suggest bonus fills attack_bonus_override and autosaves it', async () => {
+  let saved: Record<string, unknown> | null = null
+  server.use(
+    http.get(`${BASE}/api/v1/rule-systems/:id/hit-chance`, () => HttpResponse.json({ hit_chance: 0.6 })),
+    http.get(`${BASE}/api/v1/rule-systems/:id/suggest-attack-bonus`, () => HttpResponse.json({ attack_bonus: 8 })),
+    http.put(`${BASE}/monster-factory/encounters/:id/entries/:entryId`, async ({ request }) => {
+      saved = (await request.json()) as Record<string, unknown>
+      return HttpResponse.json({ entry: makeEntry(), tally: null })
+    }),
+  )
+  renderRow({ ruleSystemId: 1 })
+  await waitFor(() => screen.getByRole('button', { name: 'Suggest bonus' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Suggest bonus' }))
+
+  await waitFor(() => expect(screen.getByLabelText('Attack bonus for Goblin')).toHaveValue(8))
+  await waitFor(() => expect(saved).toEqual({ attack_bonus_override: 8 }), { timeout: 2000 })
 })
 
 test('shows the edit-library notice only for saved-template monsters', () => {
