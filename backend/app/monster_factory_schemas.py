@@ -315,6 +315,10 @@ class MonsterStatBlockOut(BaseModel):
     origin: str
     created_at: datetime
     updated_at: datetime
+    # Primary standard turn's total, resolved from damage sources (Task 1.2).
+    # None when the monster has no primary standard turn yet. Populated by
+    # the router, not derivable from plain ORM attributes.
+    damage_per_round: float | None = None
 
 
 # ── Saved Encounter ───────────────────────────────────────────────────────────

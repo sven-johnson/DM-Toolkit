@@ -122,6 +122,26 @@ def test_list_filter_by_tag(client: TestClient):
     assert names == {"Tagged"}
 
 
+def test_list_includes_damage_per_round(client: TestClient):
+    created = client.post(BASE, json=_create_body(name="Striker")).json()
+    monster_id = created["id"]
+    source = client.post(f"{BASE}/{monster_id}/damage-sources", json={
+        "name": "Claw", "damage_dice_count": 1, "damage_die_size": 6, "flat_modifier": 2,
+    }).json()
+    turn = client.post(f"{BASE}/{monster_id}/turns", json={
+        "name": "Standard", "turn_type": "standard", "is_primary": True,
+    }).json()
+    client.post(f"{BASE}/{monster_id}/turns/{turn['id']}/items", json={
+        "damage_source_id": source["id"], "quantity": 2,
+    })
+
+    client.post(BASE, json=_create_body(name="No Turn Yet"))
+
+    items = {m["name"]: m for m in client.get(BASE).json()["items"]}
+    assert items["Striker"]["damage_per_round"] == pytest.approx(11.0)
+    assert items["No Turn Yet"]["damage_per_round"] is None
+
+
 def test_list_pagination(client: TestClient):
     for i in range(5):
         client.post(BASE, json=_create_body(name=f"Mon {i}"))
@@ -380,3 +400,4 @@ def test_detail_includes_multiattack_derived_text(client: TestClient):
     detail = client.get(f"{BASE}/{monster_id}").json()
     assert detail["derived_actions_text"].split("\n")[0] == "The Bandit makes 3 attacks: 2 Claw, 1 Bite."
     assert detail["primary_turn"]["turn_total"] == pytest.approx(5.5 * 2 + 6.5)
+    assert detail["damage_per_round"] == pytest.approx(5.5 * 2 + 6.5)

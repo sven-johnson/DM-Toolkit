@@ -46,6 +46,8 @@ export interface MonsterStatBlock {
   origin: 'manual' | 'quickstart' | 'legacy' | 'fork'
   created_at: string
   updated_at: string
+  /** Primary standard turn's total, resolved from damage sources. Null until a primary turn exists. */
+  damage_per_round: number | null
 }
 
 export interface MonsterLibraryCreate {

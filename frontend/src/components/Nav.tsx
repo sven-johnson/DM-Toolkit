@@ -54,6 +54,12 @@ export function Nav() {
                 >
                   Monster Factory
                 </Link>
+                <Link
+                  to="/monsters"
+                  className={`nav-link${isActive('/monsters') ? ' active' : ''}`}
+                >
+                  Monsters
+                </Link>
               </>
             )}
             <Link

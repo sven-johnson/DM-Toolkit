@@ -1393,8 +1393,10 @@ def _monster_library_detail(monster: MonsterStatBlock, db: Session) -> MonsterLi
         primary_turn_entries=turn_entries,
     )
     damage_sources = sorted(monster.damage_sources, key=lambda s: (s.sort_order, s.id))
+    base = MonsterStatBlockOut.model_validate(monster)
+    base.damage_per_round = turn_summary.turn_total if turn_summary else None
     return MonsterLibraryDetailOut(
-        **MonsterStatBlockOut.model_validate(monster).model_dump(),
+        **base.model_dump(),
         damage_sources=[DamageSourceRead.model_validate(s) for s in damage_sources],
         primary_turn=turn_summary,
         derived_actions_text=actions_text,
@@ -1453,10 +1455,15 @@ def list_library_monsters(
     total = len(monsters)
     offset = (page - 1) * per_page
     page_items = monsters[offset:offset + per_page]
-    return PagedTemplatesOut(
-        items=[MonsterStatBlockOut.model_validate(m) for m in page_items],
-        total=total, page=page, per_page=per_page,
-    )
+
+    items = []
+    for m in page_items:
+        out = MonsterStatBlockOut.model_validate(m)
+        primary_turn = _primary_standard_turn(m.id, db)
+        out.damage_per_round = get_turn_summary(primary_turn.id, db).turn_total if primary_turn else None
+        items.append(out)
+
+    return PagedTemplatesOut(items=items, total=total, page=page, per_page=per_page)
 
 
 def _build_monster_from_create(

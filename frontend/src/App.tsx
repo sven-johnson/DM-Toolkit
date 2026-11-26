@@ -18,6 +18,9 @@ import { UserSettingsPage } from './pages/UserSettingsPage'
 import { InvitePage } from './pages/InvitePage'
 import { DownloadPage } from './pages/DownloadPage'
 import { MonsterFactoryPage } from './pages/MonsterFactory'
+import { MonsterLibraryListPage } from './pages/MonsterLibraryListPage'
+import { MonsterDetailPage } from './pages/MonsterDetailPage'
+import { MonsterEditorPage } from './pages/MonsterEditorPage'
 import { LocationsPage } from './pages/LocationsPage'
 import { Nav } from './components/Nav'
 
@@ -120,6 +123,54 @@ function AppLayout() {
               <RequireCampaign>
                 <RequireGameMaster>
                   <CharactersPage />
+                </RequireGameMaster>
+              </RequireCampaign>
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/monsters"
+          element={
+            <RequireAuth>
+              <RequireCampaign>
+                <RequireGameMaster>
+                  <MonsterLibraryListPage />
+                </RequireGameMaster>
+              </RequireCampaign>
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/monsters/new"
+          element={
+            <RequireAuth>
+              <RequireCampaign>
+                <RequireGameMaster>
+                  <MonsterEditorPage />
+                </RequireGameMaster>
+              </RequireCampaign>
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/monsters/:monsterId/edit"
+          element={
+            <RequireAuth>
+              <RequireCampaign>
+                <RequireGameMaster>
+                  <MonsterEditorPage />
+                </RequireGameMaster>
+              </RequireCampaign>
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/monsters/:monsterId"
+          element={
+            <RequireAuth>
+              <RequireCampaign>
+                <RequireGameMaster>
+                  <MonsterDetailPage />
                 </RequireGameMaster>
               </RequireCampaign>
             </RequireAuth>

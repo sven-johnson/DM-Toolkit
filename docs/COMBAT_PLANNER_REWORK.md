@@ -1088,7 +1088,7 @@ Do not write any code until I approve the plan.
 
 ### Task 4.4 - Monster Library Pages
 
-**Status:** [ ] Not started
+**Status:** [x] Complete
 
 **Depends on:** Tasks 4.1, 4.3 complete
 
@@ -1129,13 +1129,32 @@ Do not write any code until I approve the plan.
 ```
 
 **Completion Criteria:**
-- [ ] /monsters list, detail, and editor routes work
-- [ ] Navigation entry added consistent with other content types
-- [ ] Image upload works
-- [ ] Damage sources and turn editor embedded in the monster editor
-- [ ] Derived actions and multiattack line display correctly
-- [ ] Duplicate and Save to Library work
-- [ ] No TypeScript errors
+- [x] /monsters list, detail, and editor routes work
+- [x] Navigation entry added consistent with other content types
+- [x] Image upload works (monster image endpoint is atomic/non-deferred, unlike wiki's — see note below)
+- [x] Damage sources and turn editor embedded in the monster editor
+- [x] Derived actions and multiattack line display correctly
+- [x] Duplicate and Save to Library work
+- [x] No TypeScript errors
+
+Implementation notes:
+- Routes gated `RequireGameMaster` (like Characters), not open-read like Wiki — monster stat
+  blocks are DM prep, not player-facing content.
+- `TurnEditor` + `MONSTER_TURN_EDITOR_CONFIG` (built in Task 4.3) needed no changes; added
+  `MonsterTurnEditor.tsx` and `MonsterDamageSourcesPanel.tsx` as thin monster-hook wrappers,
+  mirroring `CharacterTurnEditor.tsx`/`DamageSourcesPanel.tsx`.
+- Backend gap found and fixed: the list endpoint only returned `MonsterStatBlockOut`, which
+  had no damage-per-round field, so the list page (which the spec requires to show it) had
+  nothing to read. Added `damage_per_round` to `MonsterStatBlockOut`, populated from the
+  monster's primary standard turn in both the list and detail endpoints.
+- The monster detail page does not reuse `MonsterStatBlockCard` as a component (its props are
+  shaped for the old wizard's `GeneratedMonster`, not `MonsterLibraryDetail`) — it reuses that
+  component's CSS classes (`EncounterOutput.css`) for a visually consistent stat block built
+  directly from the new damage-source/turn data.
+- Monster image upload matches Wiki's UI (Upload/Replace button, disabled until the monster
+  has an id) but is wired to the existing atomic `POST .../image` endpoint from Task 3.2, which
+  commits immediately server-side and has no delete/clear capability — unlike Wiki's
+  deferred-commit-with-delete pattern. Not reworked here; flagged as a known gap.
 
 ---
 
