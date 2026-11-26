@@ -93,7 +93,7 @@ export interface TallyResult {
   adjusted: BudgetTally
 }
 
-const DEFAULT_TOLERANCE_PCT = 10.0
+export const DEFAULT_TOLERANCE_PCT = 10.0
 
 const NEUTRAL_ADJUSTMENTS: ModelAdjustments = {
   party_damage_multiplier: 1.0,
@@ -118,7 +118,10 @@ function safeDiv(numerator: number, denominator: number): number | null {
   return numerator / denominator
 }
 
-function band(pct: number | null, tolerancePct: number): BudgetBand | null {
+/** Exported for UI meters (e.g. rounds-to-TPK / rounds-to-clear) that compare
+ * a current value to a target using the same under/on-target/over scale as
+ * the HP and damage budget bands. */
+export function band(pct: number | null, tolerancePct: number): BudgetBand | null {
   if (pct === null) return null
   if (pct < 100 - tolerancePct) return 'under'
   if (pct > 100 + tolerancePct) return 'over'

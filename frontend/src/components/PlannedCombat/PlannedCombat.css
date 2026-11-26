@@ -1,0 +1,198 @@
+/* Planned Combat Builder: party strip, budget panel, tally strip
+   (Combat Planner rework Task 4.5). */
+
+.pcb-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.pcb-hint {
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+/* ── Banners (party strip) ───────────────────────────────────────────────── */
+
+.pcb-banner {
+  border-radius: var(--radius);
+  padding: 0.5rem 0.75rem;
+  font-size: 0.82rem;
+  margin-bottom: 0.75rem;
+}
+
+.pcb-banner a { color: inherit; text-decoration: underline; }
+
+.pcb-banner--green {
+  background: color-mix(in srgb, var(--success) 15%, var(--bg-card));
+  border: 1px solid color-mix(in srgb, var(--success) 40%, var(--border));
+  color: var(--success);
+}
+
+.pcb-banner--amber {
+  background: color-mix(in srgb, #e6a817 12%, var(--bg-card));
+  border: 1px solid color-mix(in srgb, #e6a817 35%, var(--border));
+  color: #c88c10;
+}
+
+.pcb-banner--info {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+
+/* ── Party table ──────────────────────────────────────────────────────────── */
+
+.pcb-party-strip { margin-bottom: 1.5rem; }
+
+.pcb-party-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+}
+
+.pcb-party-table th,
+.pcb-party-table td {
+  text-align: left;
+  padding: 0.35rem 0.6rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.pcb-party-table tfoot td {
+  font-weight: 600;
+  border-top: 2px solid var(--border);
+  border-bottom: none;
+}
+
+.pcb-manual-party-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 0.75rem;
+}
+
+.pcb-manual-party-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.pcb-manual-party-grid input {
+  font-size: 0.95rem;
+}
+
+/* ── Budget panel ─────────────────────────────────────────────────────────── */
+
+.pcb-budget-panel { margin-bottom: 1.5rem; }
+
+.pcb-preset-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 1rem;
+}
+
+.pcb-preset-row label { font-size: 0.88rem; color: var(--text-muted); }
+
+.pcb-field-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.pcb-field { display: flex; flex-direction: column; gap: 0.25rem; }
+
+.pcb-field label { font-size: 0.82rem; color: var(--text-muted); }
+
+.pcb-edited-badge { color: var(--accent); font-style: italic; }
+
+.pcb-derived {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+  padding: 0.75rem;
+  background: var(--bg-input);
+  border-radius: var(--radius);
+}
+
+.pcb-derived-label {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.pcb-derived-value {
+  display: block;
+  font-size: 1.3rem;
+  font-weight: 600;
+}
+
+.pcb-formula {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+/* ── Sticky tally strip ──────────────────────────────────────────────────── */
+
+.pcb-tally-strip {
+  position: sticky;
+  top: 48px;
+  z-index: 10;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+  padding: 0.6rem 0;
+  margin-bottom: 1.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.25rem;
+}
+
+.pcb-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 140px;
+}
+
+.pcb-meter-label {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.pcb-meter-value {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.pcb-meter-band {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.74rem;
+  font-weight: 500;
+}
+
+.pcb-band--under { color: var(--text-muted); }
+.pcb-band--target { color: var(--success); }
+.pcb-band--over { color: #c88c10; }
+
+.pcb-weakest-line {
+  flex-basis: 100%;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+/* ── Entries placeholder ──────────────────────────────────────────────────── */
+
+.pcb-entries-placeholder {
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-lg);
+  padding: 1.5rem;
+}

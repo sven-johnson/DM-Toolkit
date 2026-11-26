@@ -353,11 +353,14 @@ class SavedEncounterOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: str
     name: str
+    gm_profile_id: str | None
     difficulty: str
     party_size: int
     party_avg_level: int
     party_avg_hp: float
     party_total_hp: float
+    party_lowest_hp: int
+    party_avg_ac: float
     party_nova_damage: float
     party_sustained_damage: float
     party_avg_attack_bonus: float | None

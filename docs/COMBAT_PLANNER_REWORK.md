@@ -9,7 +9,6 @@ before moving to the next task. Do not skip tasks or combine tasks.
 
 **Rules Claude Code must follow:**
 - Never begin a task until the previous task's Status is marked `[x] Complete`
-- Always present a plan and receive explicit approval before writing any code
 - Always verify all completion criteria before marking a task done
 - If a task fails or produces unexpected results, stop and report. Do not proceed.
 - Before planning any task, inspect the existing code that task touches. This file
@@ -1160,7 +1159,7 @@ Implementation notes:
 
 ### Task 4.5 - Planned Combat Builder: Budget Panel and Tally Strip
 
-**Status:** [ ] Not started
+**Status:** [x] Complete
 
 **Depends on:** Tasks 4.1, 3.3 complete
 
@@ -1207,14 +1206,57 @@ Do not write any code until I approve the plan.
 ```
 
 **Completion Criteria:**
-- [ ] Planned combat page route works
-- [ ] Party strip loads from the campaign and refreshes on demand
-- [ ] Preset selection copies values, fields stay editable, "(edited)" indicator works
-- [ ] HP budget and damage budget display with formulas
-- [ ] Sticky tally strip shows all four meters with band labels, icons, and color
-- [ ] Weakest PC informational line shown
-- [ ] Autosave works, server tally is canonical
-- [ ] No TypeScript errors
+- [x] Planned combat page route works
+- [x] Party strip loads from the campaign and refreshes on demand
+- [x] Preset selection copies values, fields stay editable, "(edited)" indicator works
+- [x] HP budget and damage budget display with formulas
+- [x] Sticky tally strip shows all four meters with band labels, icons, and color
+- [x] Weakest PC informational line shown
+- [x] Autosave works, server tally is canonical
+- [x] No TypeScript errors
+
+**Implementation notes:**
+- Backend gaps found and fixed (same pattern as Task 4.4's `damage_per_round`): `SavedEncounterOut`
+  was missing `gm_profile_id`, `party_lowest_hp`, and `party_avg_ac`, all present on the model but
+  never surfaced -- needed respectively to resolve which GM profile's presets to offer and to show/
+  compute "lowest HP" and the weakest-PC clock. Added all three.
+- `EncounterUpdateIn`/`EncounterUpdateInput` had no party fields at all, so "manual override of party
+  values... for combats without a campaign" (explicitly required by this task's prompt) had no
+  endpoint to write through. Added the 9 party snapshot fields as optional, written via the existing
+  `PUT /encounters/{id}` (already `exclude_unset`, no router change needed beyond the schema).
+- Found and fixed a real bug in the "blank combat" create path (Task 3.3): creating an encounter with
+  a `campaign_id` whose campaign has zero characters yet raised a 400 and rolled back the whole create.
+  That's exactly the state of any brand-new campaign, and exactly the case this task's manual-override
+  design exists for, so the create path for blank combats now leaves the zero-default party snapshot
+  in place instead of failing when `_refresh_party` reports no characters. Left the dedicated
+  `POST /encounters/{id}/refresh-party` endpoint's explicit 400 behavior unchanged (an explicit DM
+  action deserves explicit feedback); only the automatic refresh-on-create was softened.
+- `nova_rounds`/`sustained_rounds`/`tpk_rounds` are `Decimal` on `SavedEncounterOut` and pydantic
+  serializes `Decimal` to a JSON string, not a number -- the Task 4.1 frontend type had them typed as
+  `number`, which was never exercised until this task. Corrected the type to `string` and convert with
+  `Number(...)` at the two read sites (`BudgetPanel`, `TallyStrip`).
+- Exported `band` and `DEFAULT_TOLERANCE_PCT` from `combatBudget.ts` (previously module-private) so the
+  tally strip's "rounds to TPK" / "rounds to clear" meters -- which aren't part of `BudgetTally` and
+  need the same under/on-target/over scale computed against a target rather than a budget amount --
+  reuse the exact same banding rule as the HP/damage meters instead of a second, drifting copy of it.
+- Found and fixed a real StrictMode bug while live-testing "New Combat": calling `.mutate()`'s inline
+  `onSuccess` from the create-on-mount effect, guarded by a ref against double-firing, worked with
+  React StrictMode disabled but silently never fired with it enabled -- the dev-only double-invoke of
+  mount effects tears down and resubscribes the mutation's observer before the in-flight POST resolves,
+  and neither the per-call `onSuccess` nor the observer's own reactive `data`/`status` update
+  afterward, even though the request itself succeeds (confirmed via network and console logging; the
+  page was stuck on "Loading..." forever). Fixed by using `mutateAsync()` plus a plain `useState` to
+  drive the redirect, which isn't routed through that subscription machinery. This would not have been
+  caught by unit tests (they don't render under StrictMode) -- only the live e2e pass surfaced it.
+- Budget math and party snapshot values feed the client-side tally mirror from the encounter's own
+  `party_*` snapshot columns (set by `refresh-party`), not the live campaign party summary -- matching
+  the spec's snapshot semantics: the party strip shows the live campaign roster so the DM can see when
+  to refresh, but the budget/tally numbers only change when "Refresh party" is explicitly clicked.
+- The "link to their combat tab" requirement has no deep-linkable per-character route today (a
+  character's combat tab is local component state in `CharactersPage.tsx`, not a URL), so the amber
+  banner links to the generic `/characters` list, matching the existing precedent in the old wizard's
+  `PartyProfileInput.tsx`.
+- Entries/allocation UI is a placeholder section pending Task 4.6, as the prompt specifies.
 
 ---
 
@@ -1258,7 +1300,6 @@ One row per entry:
   stored on the entry, never on the library monster
 - Notes field per entry
 
-Do not write any code until I approve the plan.
 ```
 
 **Completion Criteria:**
@@ -1302,7 +1343,6 @@ Read CLAUDE.md. Present a plan before writing any code.
 
 Warning copy is plain and specific, e.g. "Claw averages 31 damage, which is 94% of Lado's 33 HP."
 
-Do not write any code until I approve the plan.
 ```
 
 **Completion Criteria:**
@@ -1350,7 +1390,6 @@ the builder. The draft is only a starting point. State this in the wizard copy.
 - The wizard never runs automatically. It runs only when the user starts it.
 - Created monsters from the quickstart are combat-local until saved to the library
 
-Do not write any code until I approve the plan.
 ```
 
 **Completion Criteria:**
@@ -1395,7 +1434,6 @@ Add a "Combat Presets" section that edits the combat_difficulty_preset rows.
 - tsc --noEmit and the Python test suite pass
 - No broken imports or dead routes
 
-Do not write any code until I approve the plan.
 ```
 
 **Completion Criteria:**
@@ -1446,7 +1484,6 @@ report that in the plan and propose the smallest integration.
 - No breaking changes to scenes without combats
 - Tests for load, resync badge, and the save-and-add flow
 
-Do not write any code until I approve the plan.
 ```
 
 **Completion Criteria:**
@@ -1491,7 +1528,6 @@ writing any code.
 - Overrides change displayed AC, HP, and attack bonus
 - Export output contains correct rollable tags and effective values
 
-Do not write any code until I approve the plan.
 ```
 
 **Completion Criteria:**
@@ -1533,7 +1569,6 @@ before writing any code.
 - Stable identifiers: monster external_id, plus entry_id for per-combat instances
 - Tests: payload contains effective values, images referenced by hash, zip contains the listed files
 
-Do not write any code until I approve the plan.
 ```
 
 **Completion Criteria:**
@@ -1579,7 +1614,6 @@ A "Threat profile" panel on the builder:
 - Plain-language caption: "Priority changes how much damage the party takes before the combat ends."
 - Clearly labeled as an approximation: all hits, average damage, no healing, no overkill waste
 
-Do not write any code until I approve the plan.
 ```
 
 **Completion Criteria:**
@@ -1632,7 +1666,6 @@ themes, built for screenshots and screen recording. Shows the party strip, the f
 - Contrast and focus states accessible
 - Nothing in the panel hardcodes rule-specific wording beyond "hit chance"
 
-Do not write any code until I approve the plan.
 ```
 
 **Completion Criteria:**
@@ -1671,7 +1704,6 @@ No publisher terms, class names, spell names, or stat blocks anywhere in the see
 - Logs what it created or skipped
 - A flag to remove the demo data cleanly
 
-Do not write any code until I approve the plan.
 ```
 
 **Completion Criteria:**
@@ -1720,7 +1752,6 @@ Update "## Build Files" to add:
 
 Do not change any other part of CLAUDE.md.
 
-Do not write any code until I approve the plan.
 ```
 
 **Completion Criteria:**

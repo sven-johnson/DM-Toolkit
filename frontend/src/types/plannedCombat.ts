@@ -71,11 +71,14 @@ export interface SavedEncounterSummary {
 export interface SavedEncounter {
   id: string
   name: string
+  gm_profile_id: string | null
   difficulty: string
   party_size: number
   party_avg_level: number
   party_avg_hp: number
   party_total_hp: number
+  party_lowest_hp: number
+  party_avg_ac: number
   party_nova_damage: number
   party_sustained_damage: number
   party_avg_attack_bonus: number | null
@@ -84,9 +87,10 @@ export interface SavedEncounter {
   expected_rounds_max: number
   preset_id: string | null
   campaign_id: string | null
-  nova_rounds: number
-  sustained_rounds: number
-  tpk_rounds: number
+  /** Decimal on the backend -- pydantic serializes it as a numeric string, not a JSON number. */
+  nova_rounds: string
+  sustained_rounds: string
+  tpk_rounds: string
   target_player_hit_pct: number
   target_monster_hit_pct: number
   baseline_ac: number | null
@@ -141,6 +145,16 @@ export interface EncounterUpdateInput {
   target_monster_hit_pct?: number
   baseline_ac?: number | null
   model_adjustments?: Record<string, unknown> | null
+  /** Manual party snapshot override -- only meaningful when campaign_id is null. */
+  party_size?: number
+  party_avg_level?: number
+  party_avg_hp?: number
+  party_total_hp?: number
+  party_lowest_hp?: number
+  party_avg_ac?: number
+  party_nova_damage?: number
+  party_sustained_damage?: number
+  party_avg_attack_bonus?: number | null
 }
 
 export interface ApplyPresetInput {

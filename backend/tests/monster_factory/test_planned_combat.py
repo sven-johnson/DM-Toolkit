@@ -208,6 +208,33 @@ def test_update_encounter_budget_fields_leaves_party_untouched(client: TestClien
     assert body["party_total_hp"] == encounter["party_total_hp"]
 
 
+def test_encounter_out_includes_gm_profile_and_party_fields(client: TestClient, gm_profile_id: str):
+    encounter = _create_blank_encounter(client, gm_profile_id=gm_profile_id)
+    assert encounter["gm_profile_id"] == gm_profile_id
+    assert encounter["party_lowest_hp"] == 0
+    assert encounter["party_avg_ac"] == 0.0
+
+
+def test_manual_party_override_without_campaign(client: TestClient):
+    encounter = _create_blank_encounter(client)
+    assert encounter["campaign_id"] is None
+
+    resp = client.put(f"{MF}/encounters/{encounter['id']}", json={
+        "party_size": 4, "party_avg_level": 5, "party_total_hp": 160,
+        "party_lowest_hp": 30, "party_avg_ac": 15.5, "party_nova_damage": 48.0,
+        "party_sustained_damage": 20.0,
+    })
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["party_size"] == 4
+    assert body["party_avg_level"] == 5
+    assert body["party_total_hp"] == 160
+    assert body["party_lowest_hp"] == 30
+    assert body["party_avg_ac"] == 15.5
+    assert body["party_nova_damage"] == 48.0
+    assert body["party_sustained_damage"] == 20.0
+
+
 def test_list_filters(client: TestClient):
     _create_blank_encounter(client, name="Goblin Ambush")
     e2 = _create_blank_encounter(client, name="Dragon Lair")
@@ -292,6 +319,15 @@ def test_refresh_party_changes_only_snapshot(client: TestClient, db: DBSession, 
     assert body["party_size"] == 1
     assert body["party_total_hp"] == 40
     assert body["name"] == "Renamed First"  # untouched by refresh
+
+
+def test_create_blank_encounter_with_empty_campaign_still_succeeds(client: TestClient, campaign_id: str):
+    """A brand-new campaign has no characters yet -- that must not block
+    creating the builder page's starting combat (Task 4.5)."""
+    encounter = _create_blank_encounter(client, campaign_id=campaign_id)
+    assert encounter["campaign_id"] == campaign_id
+    assert encounter["party_size"] == 1
+    assert encounter["party_total_hp"] == 0.0
 
 
 def test_refresh_party_without_campaign_is_400(client: TestClient):

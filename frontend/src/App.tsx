@@ -21,6 +21,7 @@ import { MonsterFactoryPage } from './pages/MonsterFactory'
 import { MonsterLibraryListPage } from './pages/MonsterLibraryListPage'
 import { MonsterDetailPage } from './pages/MonsterDetailPage'
 import { MonsterEditorPage } from './pages/MonsterEditorPage'
+import { PlannedCombatPage } from './pages/PlannedCombatPage'
 import { LocationsPage } from './pages/LocationsPage'
 import { Nav } from './components/Nav'
 
@@ -171,6 +172,30 @@ function AppLayout() {
               <RequireCampaign>
                 <RequireGameMaster>
                   <MonsterDetailPage />
+                </RequireGameMaster>
+              </RequireCampaign>
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/planned-combats/new"
+          element={
+            <RequireAuth>
+              <RequireCampaign>
+                <RequireGameMaster>
+                  <PlannedCombatPage />
+                </RequireGameMaster>
+              </RequireCampaign>
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/planned-combats/:combatId"
+          element={
+            <RequireAuth>
+              <RequireCampaign>
+                <RequireGameMaster>
+                  <PlannedCombatPage />
                 </RequireGameMaster>
               </RequireCampaign>
             </RequireAuth>

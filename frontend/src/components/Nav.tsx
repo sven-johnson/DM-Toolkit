@@ -60,6 +60,12 @@ export function Nav() {
                 >
                   Monsters
                 </Link>
+                <Link
+                  to="/planned-combats/new"
+                  className={`nav-link${isActive('/planned-combats') ? ' active' : ''}`}
+                >
+                  Planned Combats
+                </Link>
               </>
             )}
             <Link

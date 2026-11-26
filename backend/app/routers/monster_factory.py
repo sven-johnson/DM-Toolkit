@@ -157,6 +157,17 @@ class EncounterUpdateIn(BaseModel):
     target_monster_hit_pct: int | None = Field(None, ge=5, le=95)
     baseline_ac: int | None = None
     model_adjustments: dict | None = None
+    # Manual party snapshot override, for combats with no campaign_id to
+    # refresh-party from (Combat Planner rework Task 4.5).
+    party_size: int | None = Field(None, ge=1)
+    party_avg_level: int | None = Field(None, ge=1, le=20)
+    party_avg_hp: float | None = Field(None, ge=0)
+    party_total_hp: float | None = Field(None, ge=0)
+    party_lowest_hp: int | None = Field(None, ge=0)
+    party_avg_ac: float | None = Field(None, ge=0)
+    party_nova_damage: float | None = Field(None, ge=0)
+    party_sustained_damage: float | None = Field(None, ge=0)
+    party_avg_attack_bonus: float | None = None
 
 
 class ApplyPresetIn(BaseModel):
@@ -907,11 +918,15 @@ def save_encounter(body: SaveEncounterIn, db: Session = Depends(get_db)):
         db.add(saved_enc)
         db.flush()
         if body.campaign_id:
+            # A brand-new campaign has no characters yet -- that's exactly
+            # the "combat without usable party data" case the builder's
+            # manual override exists for, so leave the zero-default
+            # snapshot in place rather than failing the whole create
+            # (Combat Planner rework Task 4.5).
             try:
                 _refresh_party(saved_enc, db)
-            except ValueError as exc:
-                db.rollback()
-                return _mf_error(400, "INVALID_INPUT", str(exc))
+            except ValueError:
+                pass
 
     db.commit()
     encounter, error = _get_encounter_or_404(encounter_id, db)
