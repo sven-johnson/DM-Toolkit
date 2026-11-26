@@ -1,63 +1,30 @@
 import { useState } from 'react'
-import { useCampaignIdMaybe } from '../../context/CampaignContext'
+import { Link } from 'react-router-dom'
 import { useGMProfiles, useDefaultGMProfile } from '../../hooks/useMonsterFactory'
 import { GMProfileModal } from '../../components/MonsterFactory/GMProfileModal'
-import { EncounterWizard } from '../../components/MonsterFactory/EncounterWizard'
-import { SavedEncountersList } from '../../components/MonsterFactory/SavedEncountersList'
-import { MonsterTemplatesList } from '../../components/MonsterFactory/MonsterTemplatesList'
 import './MonsterFactory.css'
-import '../../components/MonsterFactory/SavedTab.css'
 
-type Tab = 'create' | 'saved'
-type SavedSubTab = 'encounters' | 'templates'
-
-function SavedEncountersTabContent({ onSwitchToCreate }: { onSwitchToCreate: () => void }) {
-  const [subTab, setSubTab] = useState<SavedSubTab>('encounters')
-  return (
-    <div>
-      <div className="st-subtabs" role="tablist">
-        <button
-          role="tab"
-          aria-selected={subTab === 'encounters'}
-          className={`st-subtab-btn${subTab === 'encounters' ? ' st-subtab-btn--active' : ''}`}
-          onClick={() => setSubTab('encounters')}
-        >
-          Saved Encounters
-        </button>
-        <button
-          role="tab"
-          aria-selected={subTab === 'templates'}
-          className={`st-subtab-btn${subTab === 'templates' ? ' st-subtab-btn--active' : ''}`}
-          onClick={() => setSubTab('templates')}
-        >
-          Monster Templates
-        </button>
-      </div>
-      {subTab === 'encounters' && (
-        <SavedEncountersList onSwitchToCreate={onSwitchToCreate} />
-      )}
-      {subTab === 'templates' && <MonsterTemplatesList />}
-    </div>
-  )
-}
-
+/** GM profile (settings/presets) management. The old "Create Encounter" wizard
+ * and "Saved Encounters"/"Monster Templates" lists that used to live here were
+ * removed (Combat Planner rework Task 4.9) -- /planned-combats and /monsters
+ * are now the primary surfaces for building combats and managing monsters.
+ * This page survives only because GM profile management has no other home
+ * yet; the old wizard component itself is still retained, unreachable from
+ * here, for SceneCard's "Create with Monster Factory" button until Task 5.1
+ * replaces that with the Planned Combat builder. */
 export function MonsterFactoryPage() {
-  const campaignId = useCampaignIdMaybe()
   const { data: profiles = [], isLoading: profilesLoading } = useGMProfiles()
   const { data: defaultProfile } = useDefaultGMProfile()
 
-  const [activeTab, setActiveTab] = useState<Tab>('create')
   const [selectedProfileId, setSelectedProfileId] = useState<string>('')
   const [profileModalOpen, setProfileModalOpen] = useState(false)
 
-  // Sync selected profile to default once loaded
   const resolvedProfileId = selectedProfileId || defaultProfile?.id || ''
 
   return (
     <div className="mf-page">
-      {/* ── Header ── */}
       <div className="mf-header">
-        <h1 className="mf-title">Monster Factory</h1>
+        <h1 className="mf-title">GM Settings</h1>
 
         <div className="mf-profile-controls">
           <span className="mf-profile-label">GM Profile:</span>
@@ -87,49 +54,11 @@ export function MonsterFactoryPage() {
         </div>
       </div>
 
-      {/* ── Tabs ── */}
-      <div className="mf-tabs" role="tablist">
-        <button
-          role="tab"
-          aria-selected={activeTab === 'create'}
-          className={`mf-tab-btn${activeTab === 'create' ? ' mf-tab-btn--active' : ''}`}
-          onClick={() => setActiveTab('create')}
-        >
-          Create Encounter
-        </button>
-        <button
-          role="tab"
-          aria-selected={activeTab === 'saved'}
-          className={`mf-tab-btn${activeTab === 'saved' ? ' mf-tab-btn--active' : ''}`}
-          onClick={() => setActiveTab('saved')}
-        >
-          Saved Encounters
-        </button>
-      </div>
+      <p className="mf-redirect-note">
+        Looking to build a combat or manage monsters? Those moved to{' '}
+        <Link to="/planned-combats">Planned Combats</Link> and <Link to="/monsters">Monsters</Link>.
+      </p>
 
-      {/* ── Tab panels — always mounted, hidden via display:none to preserve wizard state ── */}
-      <div className="mf-tab-content">
-        <div
-          role="tabpanel"
-          aria-label="Create Encounter"
-          style={{ display: activeTab === 'create' ? undefined : 'none' }}
-        >
-          <EncounterWizard
-            gmProfileId={resolvedProfileId}
-            campaignId={campaignId ?? undefined}
-            onSwitchToSaved={() => setActiveTab('saved')}
-          />
-        </div>
-        <div
-          role="tabpanel"
-          aria-label="Saved Encounters"
-          style={{ display: activeTab === 'saved' ? undefined : 'none' }}
-        >
-          <SavedEncountersTabContent onSwitchToCreate={() => setActiveTab('create')} />
-        </div>
-      </div>
-
-      {/* ── GM Profile modal ── */}
       <GMProfileModal
         isOpen={profileModalOpen}
         onClose={() => setProfileModalOpen(false)}

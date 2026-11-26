@@ -134,6 +134,7 @@ export interface WarningSettings {
   warn_action_economy_imbalance: boolean
   warn_round_duration_deviation: boolean
   show_math: boolean
+  budget_tolerance_pct: number
 }
 
 export interface GMProfile {
@@ -322,10 +323,13 @@ export interface EncounterComposition {
 
 // ── Request payloads ──────────────────────────────────────────────────────────
 //
-// GenerateEncounterInput/RebalanceEncounterInput back the deprecated
-// useGenerateEncounter/useRebalanceEncounter hooks (old wizard "generate and
-// rebalance" flow) in useMonsterFactory.ts -- retired in Task 4.9, not here,
-// since the old wizard UI still calls them until then.
+// GenerateEncounterInput backs the deprecated useGenerateEncounter hook (old
+// wizard "generate" flow) in useMonsterFactory.ts. Task 4.9 could not retire
+// it: EncounterCompositionBuilder (inside the old wizard) still calls it for
+// a live preview, and the wizard is still the only thing backing SceneCard's
+// "Create with Monster Factory" button until Task 5.1 replaces that with the
+// Planned Combat builder. The "rebalance" flow (RebalanceEncounterInput) had
+// zero live callers even before this task -- removed outright.
 
 export interface EncounterCompositionSlot {
   combat_role_id: string
@@ -343,19 +347,6 @@ export interface GenerateEncounterInput {
   gm_profile_id: string
   encounter_name?: string
   lair_actions_enabled?: boolean
-}
-
-export interface RebalanceChanges {
-  composition?: EncounterCompositionSlot[] | null
-  party_members?: PartyMember[] | null
-  party_level?: number | null
-  difficulty?: string | null
-}
-
-export interface RebalanceEncounterInput {
-  existing_encounter: GeneratedEncounter
-  changes: RebalanceChanges
-  gm_profile_id: string
 }
 
 export interface SaveEncounterInput {

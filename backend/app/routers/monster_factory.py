@@ -73,7 +73,6 @@ from ..monster_factory.calculators.encounter_orchestrator import (
     GeneratedEncounter,
     GeneratedMonster,
     generate_encounter,
-    rebalance_encounter,
 )
 from ..monster_factory.calculators.budget import PartySnapshot, TallyResult
 from ..monster_factory.calculators.party_profile import PartyMember
@@ -109,19 +108,6 @@ from ..schemas import DamageSourceCreate, DamageSourceRead, DamageSourceUpdate, 
 
 class ExportDnDBeyondIn(BaseModel):
     monster: GeneratedMonster
-
-
-class RebalanceChangesIn(BaseModel):
-    composition: list[EncounterCompositionSlot] | None = None
-    party_members: list[PartyMember] | None = None
-    party_level: int | None = Field(None, ge=1, le=20)
-    difficulty: str | None = None
-
-
-class RebalanceEncounterIn(BaseModel):
-    existing_encounter: GeneratedEncounter
-    changes: RebalanceChangesIn
-    gm_profile_id: str
 
 
 class SaveEncounterIn(BaseModel):
@@ -810,22 +796,6 @@ def delete_encounter_template(template_id: str, db: Session = Depends(get_db)) -
 def generate(body: GenerateEncounterInput, db: Session = Depends(get_db)):
     try:
         return generate_encounter(body, db)
-    except ValueError as exc:
-        return _mf_error(400, "INVALID_INPUT", str(exc))
-
-
-@router.post("/rebalance", response_model=GeneratedEncounter)
-def rebalance(body: RebalanceEncounterIn, db: Session = Depends(get_db)):
-    try:
-        return rebalance_encounter(
-            existing=body.existing_encounter,
-            new_composition=body.changes.composition,
-            new_party_members=body.changes.party_members,
-            new_party_level=body.changes.party_level,
-            new_difficulty=body.changes.difficulty,
-            gm_profile_id=body.gm_profile_id,
-            db=db,
-        )
     except ValueError as exc:
         return _mf_error(400, "INVALID_INPUT", str(exc))
 

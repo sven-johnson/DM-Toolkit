@@ -15,7 +15,6 @@ import type {
   GMProfileUpdate,
   PagedTemplates,
   Preset,
-  RebalanceEncounterInput,
   SaveEncounterInput,
   SaveMonsterTemplateInput,
 } from '../types/monsterFactory'
@@ -186,7 +185,12 @@ export function useMonsterTemplate(id: string | null) {
 
 // ── Mutations ─────────────────────────────────────────────────────────────────
 
-/** @deprecated Old wizard "generate" flow. Retired in Task 4.9. */
+/** @deprecated Old wizard "generate" flow, superseded by the quickstart
+ * suggestion engine. Task 4.9 could not retire this: EncounterCompositionBuilder
+ * (inside the old EncounterWizard) still calls it for a live preview, and the
+ * wizard itself is still the only thing backing SceneCard's "Create with
+ * Monster Factory" button until Task 5.1 replaces that with the Planned
+ * Combat builder. Remove once that lands. */
 export function useGenerateEncounter() {
   return useMutation<GeneratedEncounter, Error, GenerateEncounterInput>({
     mutationFn: async (body) => {
@@ -196,18 +200,10 @@ export function useGenerateEncounter() {
   })
 }
 
-/** @deprecated Old wizard "rebalance" flow. Retired in Task 4.9. */
-export function useRebalanceEncounter() {
-  return useMutation<GeneratedEncounter, Error, RebalanceEncounterInput>({
-    mutationFn: async (body) => {
-      const { data } = await apiClient.post<GeneratedEncounter>(`${BASE}/rebalance`, body)
-      return data
-    },
-  })
-}
-
-/** @deprecated Old wizard "save a generated encounter" flow. Retired in
- * Task 4.9 -- use usePlannedCombat.ts's useCreatePlannedCombat for new code. */
+/** @deprecated Old wizard "save a generated encounter" flow. Still backs
+ * SceneMonsterFactoryModal's "Create with Monster Factory" -- see
+ * useGenerateEncounter's note above. Use usePlannedCombat.ts's
+ * useCreatePlannedCombat for new code. */
 export function useSaveEncounter() {
   const queryClient = useQueryClient()
   return useMutation<SavedEncounter, Error, SaveEncounterInput>({

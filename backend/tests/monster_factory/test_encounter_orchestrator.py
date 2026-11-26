@@ -32,7 +32,6 @@ from app.monster_factory.calculators.encounter_orchestrator import (
     EncounterCompositionSlot,
     GenerateEncounterInput,
     generate_encounter,
-    rebalance_encounter,
 )
 from app.monster_factory.calculators.party_profile import PartyMember
 
@@ -266,80 +265,6 @@ def test_boss_fight_hard_4p_level5(db: DBSession) -> None:
     assert 3.0 <= result.expected_rounds <= 7.0, (
         f"expected_rounds={result.expected_rounds:.2f} out of sanity range 3–7"
     )
-
-
-# ── Test 2: Rebalance — add 2 more minions ───────────────────────────────────
-
-
-def test_rebalance_adds_minions(db: DBSession) -> None:
-    """
-    Rebalance the Test 1 encounter to 4 minions.
-    Dragon HP should be recalculated, total_monster_count == 5,
-    encounter_name is preserved, expected_rounds stays in hard range.
-    """
-    profile = _seed_profile(db)
-    boss, minion = _seed_roles(db)
-    dragon, humanoid = _seed_archetypes(db)
-    _seed_flavors(db, boss, minion, dragon, humanoid)
-
-    inp = GenerateEncounterInput(
-        party_members=_PARTY,
-        party_level=5,
-        difficulty="hard",
-        composition=[
-            EncounterCompositionSlot(
-                combat_role_id=boss.id, creature_archetype_id=dragon.id,
-                count=1, is_boss=True,
-            ),
-            EncounterCompositionSlot(
-                combat_role_id=minion.id, creature_archetype_id=humanoid.id,
-                count=2, is_boss=False,
-            ),
-        ],
-        gm_profile_id=profile.id,
-        encounter_name="Dragon Lair",
-    )
-
-    original = generate_encounter(inp, db)
-    original_dragon_hp = original.monsters[0].stats.hp
-
-    # Rebalance: 4 minions instead of 2
-    new_composition = [
-        EncounterCompositionSlot(
-            combat_role_id=boss.id, creature_archetype_id=dragon.id,
-            count=1, is_boss=True,
-        ),
-        EncounterCompositionSlot(
-            combat_role_id=minion.id, creature_archetype_id=humanoid.id,
-            count=4, is_boss=False,
-        ),
-    ]
-
-    rebalanced = rebalance_encounter(
-        existing=original,
-        new_composition=new_composition,
-        new_party_members=None,
-        new_party_level=None,
-        new_difficulty=None,
-        gm_profile_id=profile.id,
-        db=db,
-    )
-
-    assert rebalanced.total_monster_count == 5
-    assert rebalanced.encounter_name == "Dragon Lair"
-
-    # Dragon HP may differ when total_monster_count changes
-    new_dragon_hp = rebalanced.monsters[0].stats.hp
-    # Both are valid positive HP values — the key test is the count changed
-    assert new_dragon_hp > 0
-
-    # Sanity: expected_rounds still reasonable for hard difficulty
-    assert 3.0 <= rebalanced.expected_rounds <= 7.0, (
-        f"rebalanced expected_rounds={rebalanced.expected_rounds:.2f} out of range"
-    )
-
-    # Document whether HP changed (informational, not a hard assertion)
-    _ = original_dragon_hp != new_dragon_hp  # may or may not differ
 
 
 # ── Test 3: Minion one-hit-kill toggle sets hp == 1 ──────────────────────────

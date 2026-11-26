@@ -52,7 +52,7 @@ export function Nav() {
                   to="/monster-factory"
                   className={`nav-link${isActive('/monster-factory') ? ' active' : ''}`}
                 >
-                  Monster Factory
+                  GM Settings
                 </Link>
                 <Link
                   to="/monsters"

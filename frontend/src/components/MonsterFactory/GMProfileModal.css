@@ -465,3 +465,33 @@
     grid-template-columns: repeat(3, 1fr);
   }
 }
+
+/* ── Combat Presets section ───────────────────────────────────────────────── */
+
+.gpm-preset-row-edit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.8rem;
+}
+
+.gpm-preset-row-edit label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+}
+
+.gpm-preset-row-edit input[type="number"] {
+  width: 60px;
+}
+
+.gpm-preset-name-input {
+  flex: 1;
+  min-width: 100px;
+  font-weight: 500;
+}

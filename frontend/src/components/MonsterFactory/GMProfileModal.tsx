@@ -10,6 +10,7 @@ import {
   useUpdateProfile,
 } from '../../hooks/useMonsterFactory'
 import type { GMProfile, GMProfileCreate, Preset } from '../../types/monsterFactory'
+import { CombatPresetsSection } from './CombatPresetsSection'
 import './GMProfileModal.css'
 
 // ── Balanced preset defaults ──────────────────────────────────────────────────
@@ -33,6 +34,7 @@ const BALANCED: Record<string, number | boolean | null> = {
   minion_one_hit_kill: false, minion_hp_fraction: 0.25, minion_damage_fraction: 0.40,
   warn_nova_threshold: true, warn_one_shot_risk: true,
   warn_action_economy_imbalance: true, warn_round_duration_deviation: true, show_math: false,
+  budget_tolerance_pct: 10,
 }
 
 const DIFFS = ['trivial', 'easy', 'medium', 'hard', 'deadly'] as const
@@ -65,6 +67,7 @@ interface ProfileFormValues {
   // warnings
   warn_nova_threshold: boolean; warn_one_shot_risk: boolean
   warn_action_economy_imbalance: boolean; warn_round_duration_deviation: boolean; show_math: boolean
+  budget_tolerance_pct: number
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -125,6 +128,7 @@ function formToPayload(v: ProfileFormValues): GMProfileCreate {
       warn_nova_threshold: v.warn_nova_threshold, warn_one_shot_risk: v.warn_one_shot_risk,
       warn_action_economy_imbalance: v.warn_action_economy_imbalance,
       warn_round_duration_deviation: v.warn_round_duration_deviation, show_math: v.show_math,
+      budget_tolerance_pct: v.budget_tolerance_pct,
     },
   }
 }
@@ -476,16 +480,8 @@ export function GMProfileModal({ isOpen, onClose, onProfileChange }: Props) {
               <details className="gpm-section">
                 <summary>Lethality Settings</summary>
                 <div className="gpm-section-body">
-                  <PerDiffField baseKey="threat_turns" label="Threat Turns"
-                    tip="Expected turns the party survives at this difficulty" min={0.5} max={12} step={0.25} />
-                  <SliderField k="damage_smoothing" label="Damage Smoothing"
-                    tip="Scales raw damage output to reduce spikes" min={0.5} max={1.5} step={0.05} />
-                  <SliderField k="hp_smoothing" label="HP Smoothing"
-                    tip="Multiplier applied to calculated monster HP" min={0.5} max={2.0} step={0.05} />
                   <SliderField k="one_shot_prevention_threshold" label="One-Shot Prevention"
                     tip="Max fraction of avg party HP a single attack can deal" min={0.0} max={1.0} step={0.05} />
-                  <SliderField k="boss_nova_multiplier" label="Boss Nova Multiplier"
-                    tip="Minimum HP as a multiple of party nova for boss monsters" min={1.0} max={3.0} step={0.05} />
                   <ToggleField k="allow_player_death" label="Allow Player Death"
                     tip="Whether the difficulty curve assumes player death is on the table" />
                 </div>
@@ -495,8 +491,6 @@ export function GMProfileModal({ isOpen, onClose, onProfileChange }: Props) {
               <details className="gpm-section">
                 <summary>Combat Duration</summary>
                 <div className="gpm-section-body">
-                  <PerDiffField baseKey="target_rounds" label="Target Rounds"
-                    tip="Target number of combat rounds at each difficulty" min={0.5} max={12} step={0.25} />
                   <SliderField k="round_variance_tolerance" label="Round Variance Tolerance"
                     tip="±N rounds for the expected round range (min/max)" min={0.0} max={3.0} step={0.25} />
                 </div>
@@ -506,8 +500,6 @@ export function GMProfileModal({ isOpen, onClose, onProfileChange }: Props) {
               <details className="gpm-section">
                 <summary>Action Economy</summary>
                 <div className="gpm-section-body">
-                  <PerDiffField baseKey="multiplier" label="Action Economy Multiplier"
-                    tip="Scales monster action budget relative to the party" min={0.3} max={3.0} step={0.05} />
                   <SliderField k="bonus_action_estimate" label="Bonus Action Estimate"
                     tip="Average bonus actions per player per round" min={0.0} max={1.0} step={0.05} />
                   <NumberField k="legendary_action_override" label="Legendary Action Override"
@@ -517,10 +509,24 @@ export function GMProfileModal({ isOpen, onClose, onProfileChange }: Props) {
                 </div>
               </details>
 
-              {/* 4. Hit Rates */}
+              {/* 4. Legacy settings -- these no longer drive the planned-combat
+                  budget/tally math (Combat Planner rework); kept because the
+                  columns and the still-live old wizard read them. */}
               <details className="gpm-section">
-                <summary>Hit Rates</summary>
+                <summary>Legacy Settings (no longer used)</summary>
                 <div className="gpm-section-body">
+                  <PerDiffField baseKey="threat_turns" label="Threat Turns"
+                    tip="Expected turns the party survives at this difficulty" min={0.5} max={12} step={0.25} />
+                  <SliderField k="damage_smoothing" label="Damage Smoothing"
+                    tip="Scales raw damage output to reduce spikes" min={0.5} max={1.5} step={0.05} />
+                  <SliderField k="hp_smoothing" label="HP Smoothing"
+                    tip="Multiplier applied to calculated monster HP" min={0.5} max={2.0} step={0.05} />
+                  <SliderField k="boss_nova_multiplier" label="Boss Nova Multiplier"
+                    tip="Minimum HP as a multiple of party nova for boss monsters" min={1.0} max={3.0} step={0.05} />
+                  <PerDiffField baseKey="target_rounds" label="Target Rounds"
+                    tip="Target number of combat rounds at each difficulty" min={0.5} max={12} step={0.25} />
+                  <PerDiffField baseKey="multiplier" label="Action Economy Multiplier"
+                    tip="Scales monster action budget relative to the party" min={0.3} max={3.0} step={0.05} />
                   <PerDiffField baseKey="monster_hit_rate" label="Monster Hit Rate"
                     tip="Probability a monster attack hits the party" min={0.1} max={1.0} step={0.05} />
                   <PerDiffField baseKey="player_hit_rate" label="Player Hit Rate"
@@ -558,6 +564,9 @@ export function GMProfileModal({ isOpen, onClose, onProfileChange }: Props) {
               <details className="gpm-section">
                 <summary>Warnings & Display</summary>
                 <div className="gpm-section-body">
+                  <NumberField k="budget_tolerance_pct" label="Budget Tolerance %"
+                    tip="How far the HP/damage tally can drift from budget before it's flagged over/under"
+                    min={0} max={100} />
                   <ToggleField k="warn_nova_threshold" label="Warn: Nova Threshold"
                     tip="Warn when monster HP may not survive the party's nova round" />
                   <ToggleField k="warn_one_shot_risk" label="Warn: One-Shot Risk"
@@ -570,6 +579,10 @@ export function GMProfileModal({ isOpen, onClose, onProfileChange }: Props) {
                     tip="Include intermediate calculation values in the generated encounter" />
                 </div>
               </details>
+
+              {/* 8. Combat Presets (Easy/Medium/Hard/Lethal + custom) -- only
+                  meaningful for a profile that already exists. */}
+              {editId && <CombatPresetsSection profileId={editId} />}
             </div>
 
             <div className="gpm-editor-footer">

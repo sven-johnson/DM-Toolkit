@@ -1523,7 +1523,7 @@ the builder. The draft is only a starting point. State this in the wizard copy.
 
 ### Task 4.9 - Retire the Old Wizard and Clean Up the GM Profile Editor
 
-**Status:** [ ] Not started
+**Status:** [x] Complete
 
 **Depends on:** Tasks 4.5 to 4.8 complete and verified in use
 
@@ -1556,12 +1556,70 @@ Add a "Combat Presets" section that edits the combat_difficulty_preset rows.
 ```
 
 **Completion Criteria:**
-- [ ] Old wizard and unused components removed
-- [ ] Generate and rebalance removed or retained with a documented reason
-- [ ] Legacy settings group created, columns untouched
-- [ ] Presets editable from the GM profile editor
-- [ ] Navigation updated, no dead routes
-- [ ] All tests pass
+- [x] Old wizard and unused components removed (except what's still in live use -- see notes)
+- [x] Generate and rebalance removed or retained with a documented reason
+- [x] Legacy settings group created, columns untouched
+- [x] Presets editable from the GM profile editor
+- [x] Navigation updated, no dead routes
+- [x] All tests pass
+
+**Implementation notes:**
+- Inspection (required by this task's own prompt, "only after confirming nothing else
+  references them") turned up a real blocker: `EncounterWizard.tsx` (and the whole tree it owns --
+  `PartyProfileInput.tsx`, `EncounterCompositionBuilder.tsx`, `GeneratedEncounterView.tsx`,
+  `EncounterSummaryPanel.tsx`) has a **second** mount point beyond the old `/monster-factory` page --
+  `SceneMonsterFactoryModal.tsx`, opened by SceneCard's "Create with Monster Factory" button. Task 5.1
+  explicitly covers replacing that exact button with the Planned Combat builder ("'Create with Monster
+  Factory' opens the Planned Combat builder in a large modal... replacing the old wizard"). Since
+  something still needs it, per this task's own instruction, the wizard tree, `POST /generate`
+  (`EncounterCompositionBuilder` calls it for a live preview), `useGenerateEncounter`, and the
+  `SaveEncounterIn.encounter` persist path all stay -- deferred to Task 5.1, documented with
+  `@deprecated` comments pointing at this reasoning everywhere they're defined. Not reachable from the
+  top-level `/monster-factory` page any more (see below), only from the scene flow.
+- `POST /rebalance` had zero live callers even before this task (`EncounterWizard`'s "Rebalance" button
+  only resets a local step, never calls the hook) -- removed outright: the endpoint, `RebalanceEncounterIn`/
+  `RebalanceChangesIn` schemas, `rebalance_encounter()` and its exclusive helpers
+  (`_find_role_id_by_name`, `_find_creature_id_by_name`, `_party_members_from_profile`) in
+  `encounter_orchestrator.py`, the frontend `useRebalanceEncounter` hook and `RebalanceEncounterInput`
+  type, and the orchestrator test that exercised it.
+- Found that `SavedEncountersList.tsx` and `MonsterTemplatesList.tsx` (the old `/monster-factory`
+  page's "Saved Encounters" tab) already read from the *current* data model
+  (`usePlannedCombats()`/`/monsters/templates`), not the retired generate flow -- but they're now pure
+  duplicates of this rework's own `/planned-combats` (Task 4.8) and `/monsters` (Task 4.4) pages, with
+  strictly less capability (read-only; `/planned-combats` actually opens the real builder). Deleted
+  both components and their shared `SavedTab.css` (confirmed zero other importers) and simplified
+  `pages/MonsterFactory/index.tsx` down to GM profile management only, with a note pointing to
+  `/planned-combats` and `/monsters`. Renamed the Nav entry "Monster Factory" -> "GM Settings" to match;
+  kept the `/monster-factory` route itself, since GM profile management has no other home.
+- GM profile editor: moved exactly the fields this task listed (threat_turns, target_rounds, action
+  economy multipliers, both hit-rate tiers, damage_smoothing, hp_smoothing, boss_nova_multiplier) into
+  a new collapsed "Legacy Settings (no longer used)" section (columns untouched, only the form layout
+  changed); the now-empty "Hit Rates" section was removed rather than left empty. Everything not named
+  in either of the task's two field lists (allow_player_death, round_variance_tolerance,
+  bonus_action_estimate, legendary_action_override, lair_actions_enabled, the save-DC fields, minion
+  HP/damage fractions) was left exactly where it already was. `budget_tolerance_pct` was missing from
+  the editor entirely (and from the frontend `WarningSettings` type) despite being a real, already-used
+  backend field (`planned_combat_service.py`'s tally banding) -- added both. New `CombatPresetsSection`
+  component (own file) gives full CRUD over a profile's `CombatDifficultyPreset` rows; the backend has
+  no seeded-vs-custom distinction for presets (unlike encounter templates), so every row here is
+  editable/deletable, including the four presets a new profile is seeded with.
+- Found and fixed a real, severe bug while live-testing `CombatPresetsSection`: its nova/sustained/TPK
+  round inputs were `min={0.1} step={0.5}`, a combination that doesn't share a step grid with the
+  seeded preset values (1.0, 2.0, 6.0, 8.0...). Because these plain inputs live inside the *same*
+  `<form>` as the main GM Profile fields (just not registered with react-hook-form), a single invalid
+  input's native HTML5 `stepMismatch` blocks the browser from ever dispatching the form's submit event
+  at all -- `handleSubmit`'s success AND failure callbacks both silently never ran, no error appeared
+  anywhere, and "Save Profile" did nothing. Fixed to `min={0} step={0.1}`. Confirmed jsdom's
+  `checkValidity()` reproduces this (unlike some constraint-validation gaps, this one *is* catchable in
+  unit tests) and added a regression test that asserts every number input in the section stays natively
+  valid for realistic preset values -- verified it actually fails against the old min/step before
+  re-confirming the fix.
+- Verified live against the e2e Playwright/MySQL stack: Nav shows "GM Settings" (no "Monster Factory"
+  label), the simplified page links to Planned Combats/Monsters, Legacy Settings is collapsed with
+  One-Shot Prevention staying outside it, `budget_tolerance_pct` is editable, Combat Presets add/edit
+  (confirmed persisted after reload)/delete all work, Planned Combats and Monsters are both unaffected,
+  `POST /generate` still responds (proving the still-needed old-wizard path works), and
+  `POST /rebalance` now 404s.
 
 ---
 

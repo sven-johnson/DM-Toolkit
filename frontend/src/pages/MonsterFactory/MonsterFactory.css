@@ -164,3 +164,9 @@
     flex-wrap: wrap;
   }
 }
+
+.mf-redirect-note {
+  margin-top: 1rem;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
