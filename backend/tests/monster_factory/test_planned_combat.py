@@ -121,6 +121,34 @@ def test_create_blank_encounter_has_no_entries(client: TestClient):
     assert encounter["resolved_entries"] == {}
 
 
+def test_entry_mutations_bump_encounter_updated_at(client: TestClient, combat_role_id: str):
+    """SQLAlchemy's onupdate only fires on a direct column change, never on a
+    child row changing -- scene attachment's "changed since attached" check
+    (Task 5.1) depends on updated_at actually moving when entries do."""
+    monster = _create_monster(client, combat_role_id)
+    encounter = _create_blank_encounter(client)
+    before = encounter["updated_at"]
+
+    added = _add_entry(client, encounter["id"], monster["id"])
+    after_create = client.get(f"{MF}/encounters/{encounter['id']}").json()["updated_at"]
+    assert after_create > before
+
+    entry_id = added["entry"]["id"]
+    client.put(f"{MF}/encounters/{encounter['id']}/entries/{entry_id}", json={"hp_each": 20})
+    after_update = client.get(f"{MF}/encounters/{encounter['id']}").json()["updated_at"]
+    assert after_update >= after_create
+
+    client.put(f"{MF}/encounters/{encounter['id']}/entries/reorder", json=[
+        {"id": entry_id, "sort_order": 0},
+    ])
+    after_reorder = client.get(f"{MF}/encounters/{encounter['id']}").json()["updated_at"]
+    assert after_reorder >= after_update
+
+    client.delete(f"{MF}/encounters/{encounter['id']}/entries/{entry_id}")
+    after_delete = client.get(f"{MF}/encounters/{encounter['id']}").json()["updated_at"]
+    assert after_delete >= after_reorder
+
+
 def test_entry_create_update_delete_returns_tally(client: TestClient, combat_role_id: str):
     monster = _create_monster(client, combat_role_id)
     encounter = _create_blank_encounter(client)

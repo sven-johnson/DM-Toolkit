@@ -17,8 +17,9 @@ import {
 } from '../hooks/useStorylines'
 import { useEnemyStatBlock } from '../hooks/useSceneCombat'
 import { useExportDnDBeyond } from '../hooks/useMonsterFactory'
-import { SceneMonsterFactoryModal } from './MonsterFactory/SceneMonsterFactoryModal'
-import { AttachEncounterModal } from './MonsterFactory/AttachEncounterModal'
+import { PlannedCombatBuilderModal } from './MonsterFactory/PlannedCombatBuilderModal'
+import { AttachPlannedCombatModal } from './MonsterFactory/AttachPlannedCombatModal'
+import { AttachedEncounterSyncCheck } from './MonsterFactory/AttachedEncounterSyncCheck'
 import { MonsterStatBlockCard } from './MonsterFactory/MonsterStatBlockCard'
 import { DnDBeyondExportModal } from './MonsterFactory/DnDBeyondExportModal'
 import type { DnDBeyondExport } from '../types/monsterFactory'
@@ -389,6 +390,21 @@ export function SceneCard({
           {scene.scene_type === 'combat' && (
             <div className="scene-type-section">
               <div className="scene-type-section-title">Enemies</div>
+              {Array.from(
+                new Set(
+                  scene.enemies
+                    .map((e) => e.attached_saved_encounter_id)
+                    .filter((id): id is string => !!id),
+                ),
+              ).map((id) => (
+                <AttachedEncounterSyncCheck
+                  key={id}
+                  sceneId={scene.id}
+                  queryKey={queryKey}
+                  encounterId={id}
+                  enemies={scene.enemies.filter((e) => e.attached_saved_encounter_id === id)}
+                />
+              ))}
               {scene.enemies.length > 0 && (
                 <table className="scene-table">
                   <thead>
@@ -493,7 +509,7 @@ export function SceneCard({
                     className="scene-mf-btn"
                     onClick={() => setFactoryModalOpen(true)}
                   >
-                    + Monster Factory
+                    Create with Monster Factory
                   </button>
                 )}
                 <button
@@ -501,7 +517,7 @@ export function SceneCard({
                   className="scene-mf-btn"
                   onClick={() => setAttachModalOpen(true)}
                 >
-                  Attach Saved Encounter
+                  Attach Planned Combat
                 </button>
               </div>
             </div>
@@ -670,9 +686,9 @@ export function SceneCard({
         </div>
       )}
 
-      {/* Monster Factory modal */}
+      {/* Planned Combat builder modal */}
       {factoryModalOpen && campaignId && (
-        <SceneMonsterFactoryModal
+        <PlannedCombatBuilderModal
           sceneId={scene.id}
           campaignId={campaignId}
           queryKey={queryKey}
@@ -680,10 +696,11 @@ export function SceneCard({
         />
       )}
 
-      {/* Attach saved encounter modal */}
+      {/* Attach planned combat modal */}
       {attachModalOpen && (
-        <AttachEncounterModal
+        <AttachPlannedCombatModal
           sceneId={scene.id}
+          campaignId={campaignId}
           queryKey={queryKey}
           onClose={() => setAttachModalOpen(false)}
         />

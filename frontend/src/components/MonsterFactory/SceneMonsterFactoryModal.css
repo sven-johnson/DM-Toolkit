@@ -91,6 +91,13 @@
 
 .aem-close:hover { color: var(--text); }
 
+.aem-search-row {
+  padding: 0.75rem 1.1rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.aem-search { width: 100%; }
+
 .aem-list {
   max-height: 350px;
   overflow-y: auto;
@@ -172,6 +179,20 @@
   border-top: 1px solid var(--border);
   display: flex;
   justify-content: flex-end;
+}
+
+.scene-resync-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  background: color-mix(in srgb, #e6a817 12%, var(--bg-card));
+  border: 1px solid color-mix(in srgb, #e6a817 40%, var(--border));
+  border-radius: var(--radius);
+  padding: 0.45rem 0.7rem;
+  margin-bottom: 0.5rem;
+  font-size: 0.8rem;
+  color: var(--text);
 }
 
 .scene-mf-btns {

@@ -380,6 +380,7 @@ class SavedEncounterOut(BaseModel):
     notes: str | None
     status: str
     created_at: datetime
+    updated_at: datetime
     encounter_monsters: list[SavedEncounterMonsterOut]
 
     # Populated explicitly by the router (never from ORM attributes -- these

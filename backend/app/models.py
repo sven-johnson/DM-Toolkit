@@ -191,11 +191,23 @@ class SceneEnemy(Base):
         ForeignKey("saved_encounter_monsters.id", ondelete="SET NULL"),
         nullable=True,
     )
+    # Which planned combat (if any) this row was copied from via "Attach
+    # Planned Combat" / "Save and add to scene", and a snapshot of that
+    # combat's updated_at at the moment of attaching -- lets the scene
+    # editor show a "Planned combat changed since attached" badge without
+    # a live sync (Combat Planner rework Task 5.1).
+    attached_saved_encounter_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("saved_encounters.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    attached_encounter_updated_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     scene: Mapped["Scene"] = relationship("Scene", back_populates="enemies")
     saved_encounter_monster: Mapped["SavedEncounterMonster | None"] = relationship(
         "SavedEncounterMonster"
     )
+    attached_saved_encounter: Mapped["SavedEncounter | None"] = relationship("SavedEncounter")
 
 
 class SceneShopItem(Base):

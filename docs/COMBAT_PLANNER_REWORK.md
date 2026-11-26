@@ -1629,7 +1629,7 @@ Add a "Combat Presets" section that edits the combat_difficulty_preset rows.
 
 ### Task 5.1 - Scenes and Storylines Load Planned Combats
 
-**Status:** [ ] Not started
+**Status:** [x] Complete
 
 **Depends on:** Task 4.9 complete
 
@@ -1664,12 +1664,85 @@ report that in the plan and propose the smallest integration.
 ```
 
 **Completion Criteria:**
-- [ ] Planned combats attach to combat scenes and populate enemies
-- [ ] Resync badge and manual resync work, no automatic changes
-- [ ] Builder modal and "Save and add to scene" work
-- [ ] Storyline integration implemented or the gap documented in the plan
-- [ ] Existing scenes unaffected
-- [ ] Tests pass
+- [x] Planned combats attach to combat scenes and populate enemies
+- [x] Resync badge and manual resync work, no automatic changes
+- [x] Builder modal and "Save and add to scene" work
+- [x] Storyline integration implemented or the gap documented in the plan
+- [x] Existing scenes unaffected
+- [x] Tests pass
+
+**Implementation Notes:**
+- Backend foundation: migration `0028_scene_enemy_attached_combat.py` adds
+  `scene_enemies.attached_saved_encounter_id` (nullable FK to `saved_encounters.id`, `SET NULL`
+  on delete) and `scene_enemies.attached_encounter_updated_at` (snapshot of the planned combat's
+  `updated_at` at attach/resync time) -- applied and verified against the e2e MySQL `db_test`
+  instance. `SceneEnemyCreate`/`Update`/`Out` all carry the two new fields (including `SceneEnemyOut`'s
+  manual dict-building validator, which would otherwise have silently dropped them).
+- Found and fixed a real, independent bug while building the "changed since attached" check:
+  `SavedEncounter.updated_at`'s `onupdate=func.now()` only fires on a direct column change to that
+  row, never when a child `SavedEncounterMonster` changes -- so none of
+  create/update/delete/reorder/fork-entry ever moved it, even though the encounter's contents did.
+  Added `_touch_encounter()` in `monster_factory.py`, wired into all five entry-mutation endpoints,
+  plus `updated_at` on `SavedEncounterOut` (it was missing -- only `created_at` was exposed) and on
+  the frontend `SavedEncounter` type. Added a regression test
+  (`test_entry_mutations_bump_encounter_updated_at`) asserting `updated_at` advances through create,
+  update, reorder, and delete.
+- `AttachEncounterModal.tsx` renamed to `AttachPlannedCombatModal.tsx` and retitled "Attach Planned
+  Combat"; added a search box (`name` filter, `ilike`, already supported server-side) scoped to the
+  current `campaign_id`. Fixed a bug found while reading the old component: it used
+  `sem.monster_stat_block.name` unconditionally, ignoring `name_override` -- now uses
+  `sem.name_override ?? sem.monster_stat_block.name` per the spec's explicit requirement. Confirming
+  and resyncing both set `attached_saved_encounter_id`/`attached_encounter_updated_at` to the
+  attached combat's current id/`updated_at`.
+- New `AttachedEncounterSyncCheck.tsx`: one instance per unique `attached_saved_encounter_id` found
+  among a scene's enemies (grouped in `SceneCard.tsx`, mirroring `WarningsPanel`'s one-hook-per-unique-
+  thing pattern since hooks can't loop over a variable count). Fetches the live planned combat,
+  compares its `updated_at` to the group's snapshot, and renders nothing unless stale. "Resync
+  enemies" deletes every enemy in that attached group and re-adds fresh rows from the live combat's
+  current entries -- reusing the existing enemy CRUD endpoints rather than adding a dedicated resync
+  endpoint. Never fires on its own; confirmed live that the badge does not appear and nothing is
+  deleted/re-added until the button is clicked.
+- "Create with Monster Factory" now opens a new `PlannedCombatBuilderModal.tsx`, which creates a
+  blank planned combat scoped to the scene's `campaign_id` on mount (same `mutateAsync` + plain
+  `useState` pattern as `PlannedCombatPage.tsx`, for the same StrictMode double-invoke reason) and
+  composes the same route-independent sub-components `PlannedCombatPage` uses
+  (`TallyStrip`/`WarningsPanel`/`PartyStrip`/`BudgetPanel`/`EntriesSection`), confirming they only
+  need the `encounter` object as a prop with no routing dependency of their own. Its primary button
+  is "Save and add to scene", which loops the encounter's current entries into `useAddEnemy` with the
+  attach snapshot set, then closes.
+- This fully retires the old `EncounterWizard` tree, which this task's own "replacing the old wizard"
+  requirement unblocked (Task 4.9 had deferred removing it specifically because `SceneMonsterFactoryModal`
+  was still its last live caller). Deleted outright: `EncounterWizard.tsx`/`.css`,
+  `EncounterCompositionBuilder.tsx`/`.css`, `GeneratedEncounterView.tsx`, `EncounterSummaryPanel.tsx`,
+  `PartyProfileInput.tsx`/`.css`, `SceneMonsterFactoryModal.tsx`, their two component tests, and the
+  old `AttachEncounterModal.tsx`. Backend: removed `POST /generate`, `SaveEncounterIn.encounter` (the
+  legacy `GeneratedEncounter`-shaped create path) and its model_validator, `POST /monsters/templates`
+  (`save_monster_template` -- the wizard's "save as template" step, zero other callers), and the now-
+  dead `_build_stat_block` helper. Trimmed `encounter_orchestrator.py` down to `GeneratedMonster`
+  (still needed -- the D&D Beyond export formats one) plus `_load_profile`/`_load_flavors`/
+  `_flavor_to_input` (still imported by `planned_combat_service.py`); removed
+  `GenerateEncounterInput`/`GeneratedEncounter`/`EncounterCompositionSlot`/`generate_encounter()` and
+  their exclusive private helpers. Deleted `test_encounter_orchestrator.py` (exclusively exercised the
+  removed `generate_encounter()`). `GeneratedMonster`/`AssignedAbility` (frontend types) and the
+  D&D Beyond export flow are unaffected -- confirmed every remaining caller first via grep before
+  deleting anything.
+- Storyline integration: confirmed (again, directly, by attaching/resyncing inside a storyline's scene
+  in the live e2e run) that `StorylinesPage.tsx`/`StorylineDetailPage.tsx` have no combat UI of their
+  own -- `StorylineDetailPage` renders full `SceneCard` instances via `SceneList`, so the renamed
+  Attach picker, the builder modal, and the resync badge are already present with no separate
+  integration needed. No gap to document.
+- New tests: `AttachPlannedCombatModal.test.tsx` (empty state, search params including `campaign_id`,
+  select-and-confirm sets the attach snapshot and uses `name_override`), `AttachedEncounterSyncCheck.test.tsx`
+  (hidden when not stale, shown when stale, resync deletes-then-readds and never fires before the
+  click), `PlannedCombatBuilderModal.test.tsx` (blank-combat creation on mount, save-and-add-to-scene
+  loops every entry with the attach snapshot). `npx tsc --noEmit` clean; full frontend suite 211
+  passed; full backend suite 544 passed (down from 546 -- the two deleted orchestrator tests).
+- Verified live against the e2e Playwright/MySQL stack end to end in one storyline/scene: built a
+  monster via "Create with Monster Factory" -> "Save and add to scene", confirmed the enemy row and
+  its Stat Block button; attached a second planned combat via "Attach Planned Combat"; renamed that
+  attached combat from `/planned-combats` and confirmed the "changed since it was attached" badge
+  appeared back on the scene with no automatic change; clicked "Resync enemies" and confirmed the
+  badge cleared.
 
 ---
 

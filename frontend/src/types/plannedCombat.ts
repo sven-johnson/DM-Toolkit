@@ -99,6 +99,7 @@ export interface SavedEncounter {
   notes: string | null
   status: string
   created_at: string
+  updated_at: string
   encounter_monsters: SavedEncounterMonster[]
   total_monster_count: number
   /** Always computed server side, never stored (Task 3.3). Keyed by entry id. */

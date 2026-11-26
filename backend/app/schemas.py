@@ -247,12 +247,16 @@ class SceneEnemyCreate(BaseModel):
     name: str = ""
     quantity: int = 1
     saved_encounter_monster_id: Optional[str] = None
+    attached_saved_encounter_id: Optional[str] = None
+    attached_encounter_updated_at: Optional[datetime] = None
 
 
 class SceneEnemyUpdate(BaseModel):
     name: Optional[str] = None
     quantity: Optional[int] = None
     saved_encounter_monster_id: Optional[str] = None
+    attached_saved_encounter_id: Optional[str] = None
+    attached_encounter_updated_at: Optional[datetime] = None
 
 
 class StatBlockSummary(BaseModel):
@@ -271,6 +275,8 @@ class SceneEnemyOut(BaseModel):
     quantity: int
     order_index: int
     saved_encounter_monster_id: Optional[str] = None
+    attached_saved_encounter_id: Optional[str] = None
+    attached_encounter_updated_at: Optional[datetime] = None
     stat_block_summary: Optional[StatBlockSummary] = None
 
     model_config = {"from_attributes": True}
@@ -289,6 +295,8 @@ class SceneEnemyOut(BaseModel):
             "quantity": data.quantity,
             "order_index": data.order_index,
             "saved_encounter_monster_id": data.saved_encounter_monster_id,
+            "attached_saved_encounter_id": data.attached_saved_encounter_id,
+            "attached_encounter_updated_at": data.attached_encounter_updated_at,
             "stat_block_summary": None,
         }
 

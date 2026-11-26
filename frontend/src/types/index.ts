@@ -55,6 +55,8 @@ export interface SceneEnemy {
   order_index: number
   saved_encounter_monster_id: string | null
   stat_block_summary: StatBlockSummary | null
+  attached_saved_encounter_id: string | null
+  attached_encounter_updated_at: string | null
 }
 
 export type Currency = 'copper' | 'silver' | 'gold'

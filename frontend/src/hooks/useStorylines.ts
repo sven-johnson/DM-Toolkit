@@ -135,7 +135,14 @@ export function useAddEnemy(queryKey: unknown[]) {
   return useMutation<
     SceneEnemy,
     Error,
-    { sceneId: string; name: string; quantity: number; saved_encounter_monster_id?: string | null }
+    {
+      sceneId: string
+      name: string
+      quantity: number
+      saved_encounter_monster_id?: string | null
+      attached_saved_encounter_id?: string | null
+      attached_encounter_updated_at?: string | null
+    }
   >({
     mutationFn: async ({ sceneId, ...body }) => {
       const { data } = await apiClient.post<SceneEnemy>(`/scenes/${sceneId}/enemies`, body)
@@ -147,7 +154,19 @@ export function useAddEnemy(queryKey: unknown[]) {
 
 export function useUpdateEnemy(queryKey: unknown[]) {
   const queryClient = useQueryClient()
-  return useMutation<SceneEnemy, Error, { sceneId: string; enemyId: string; name?: string; quantity?: number }>({
+  return useMutation<
+    SceneEnemy,
+    Error,
+    {
+      sceneId: string
+      enemyId: string
+      name?: string
+      quantity?: number
+      saved_encounter_monster_id?: string | null
+      attached_saved_encounter_id?: string | null
+      attached_encounter_updated_at?: string | null
+    }
+  >({
     mutationFn: async ({ sceneId, enemyId, ...body }) => {
       const { data } = await apiClient.put<SceneEnemy>(`/scenes/${sceneId}/enemies/${enemyId}`, body)
       return data
