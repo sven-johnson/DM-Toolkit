@@ -185,6 +185,7 @@ def test_line_item_source_backed_resolves_values(client: TestClient, auth_header
     assert item["average_damage"] == pytest.approx(5.5)
     assert item["quantity"] == 2
     assert item["dice_notation"] == "1d4+3"
+    assert item["damage_source_id"] == source["id"]
 
     resp = client.get(_url(character_id, "/turns"), headers=auth_headers)
     turn_out = next(t for t in resp.json() if t["id"] == turn["id"])
@@ -204,6 +205,7 @@ def test_line_item_manual_entry(client: TestClient, auth_headers, character_id):
     assert item["name"] == "Fireball"
     assert item["average_damage"] == 28.0
     assert item["quantity"] == 1
+    assert item["damage_source_id"] is None
 
 
 def test_line_item_rejects_neither_shape(client: TestClient, auth_headers, character_id):

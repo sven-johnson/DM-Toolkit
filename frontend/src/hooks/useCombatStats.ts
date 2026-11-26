@@ -184,11 +184,16 @@ export function useReorderCombatTurns(characterId: string) {
 }
 
 // ── Line items ────────────────────────────────────────────────────────────────
+//
+// Parameterized by characterId only (not turnId) -- turnId travels with the
+// mutate-time variables instead -- so a single hook instance per owner can
+// serve every turn card, which is what lets TurnEditor.tsx stay a owner-type-
+// generic, purely presentational component (Combat Planner rework Task 4.3).
 
-export function useCreateLineItem(characterId: string, turnId: number) {
+export function useCreateLineItem(characterId: string) {
   const qc = useQueryClient()
-  return useMutation<TurnLineItemSummary, Error, CreateLineItemInput>({
-    mutationFn: async (body) => {
+  return useMutation<TurnLineItemSummary, Error, { turnId: number } & CreateLineItemInput>({
+    mutationFn: async ({ turnId, ...body }) => {
       const { data } = await apiClient.post<TurnLineItemSummary>(
         `/characters/${characterId}/combat/turns/${turnId}/items`,
         body,
@@ -201,10 +206,10 @@ export function useCreateLineItem(characterId: string, turnId: number) {
   })
 }
 
-export function useUpdateLineItem(characterId: string, turnId: number) {
+export function useUpdateLineItem(characterId: string) {
   const qc = useQueryClient()
-  return useMutation<TurnLineItemSummary, Error, { itemId: number } & UpdateLineItemInput>({
-    mutationFn: async ({ itemId, ...body }) => {
+  return useMutation<TurnLineItemSummary, Error, { turnId: number; itemId: number } & UpdateLineItemInput>({
+    mutationFn: async ({ turnId, itemId, ...body }) => {
       const { data } = await apiClient.put<TurnLineItemSummary>(
         `/characters/${characterId}/combat/turns/${turnId}/items/${itemId}`,
         body,
@@ -217,15 +222,15 @@ export function useUpdateLineItem(characterId: string, turnId: number) {
   })
 }
 
-export function useDeleteLineItem(characterId: string, turnId: number) {
+export function useDeleteLineItem(characterId: string) {
   const qc = useQueryClient()
-  return useMutation<void, Error, number>({
-    mutationFn: async (itemId) => {
+  return useMutation<void, Error, { turnId: number; itemId: number }>({
+    mutationFn: async ({ turnId, itemId }) => {
       await apiClient.delete(
         `/characters/${characterId}/combat/turns/${turnId}/items/${itemId}`,
       )
     },
-    onMutate: async (itemId) => {
+    onMutate: async ({ turnId, itemId }) => {
       await qc.cancelQueries({ queryKey: _turnsKey(characterId) })
       const prev = qc.getQueryData<CharacterTurnSummary[]>(_turnsKey(characterId))
       qc.setQueryData<CharacterTurnSummary[]>(
@@ -245,7 +250,7 @@ export function useDeleteLineItem(characterId: string, turnId: number) {
       )
       return { prev }
     },
-    onError: (_err, _id, ctx) => {
+    onError: (_err, _vars, ctx) => {
       const c = ctx as { prev?: CharacterTurnSummary[] } | undefined
       if (c?.prev) qc.setQueryData(_turnsKey(characterId), c.prev)
     },
@@ -255,13 +260,13 @@ export function useDeleteLineItem(characterId: string, turnId: number) {
   })
 }
 
-export function useReorderLineItems(characterId: string, turnId: number) {
+export function useReorderLineItems(characterId: string) {
   const qc = useQueryClient()
-  return useMutation<{ updated: number }, Error, ReorderItemInput[]>({
-    mutationFn: async (body) => {
+  return useMutation<{ updated: number }, Error, { turnId: number; items: ReorderItemInput[] }>({
+    mutationFn: async ({ turnId, items }) => {
       const { data } = await apiClient.put<{ updated: number }>(
         `/characters/${characterId}/combat/turns/${turnId}/items/reorder`,
-        body,
+        items,
       )
       return data
     },

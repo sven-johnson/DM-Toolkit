@@ -81,7 +81,9 @@ from ..monster_factory.calculators.quickstart import DraftMonsterSlot, DraftPlan
 from ..monster_factory.export.dndbeyond import DnDBeyondExport, generate_dndbeyond_export
 from ..monster_factory.services.character_combat_service import (
     CharacterTurnSummary,
+    ConvertManualResult,
     TurnLineItemSummary,
+    convert_manual_entries_for_owner,
     enforce_primary_turn,
     get_turn_summary,
     validate_line_item_owner,
@@ -1772,8 +1774,8 @@ def _reload_monster_line_item(item_id: int, db: Session) -> TurnLineItemSummary:
         .first()
     )
     return TurnLineItemSummary(
-        id=li.id, name=li.entry_name, dice_notation=li.entry_dice_notation,
-        average_damage=li.entry_average, quantity=li.quantity,
+        id=li.id, damage_source_id=li.damage_source_id, name=li.entry_name,
+        dice_notation=li.entry_dice_notation, average_damage=li.entry_average, quantity=li.quantity,
         is_bonus_action=li.is_bonus_action, notes=li.notes, sort_order=li.sort_order,
     )
 
@@ -1893,8 +1895,8 @@ def get_monster_line_items(monster_id: str, turn_id: int, db: Session = Depends(
     )
     return [
         TurnLineItemSummary(
-            id=li.id, name=li.entry_name, dice_notation=li.entry_dice_notation,
-            average_damage=li.entry_average, quantity=li.quantity,
+            id=li.id, damage_source_id=li.damage_source_id, name=li.entry_name,
+            dice_notation=li.entry_dice_notation, average_damage=li.entry_average, quantity=li.quantity,
             is_bonus_action=li.is_bonus_action, notes=li.notes, sort_order=li.sort_order,
         )
         for li in items
@@ -1977,6 +1979,13 @@ def delete_monster_line_item(monster_id: str, turn_id: int, item_id: int, db: Se
     db.delete(li)
     db.commit()
     return {"deleted": True, "id": item_id}
+
+
+@router.post("/monsters/{monster_id}/turns/convert-manual", response_model=ConvertManualResult)
+def convert_monster_manual_entries(monster_id: str, db: Session = Depends(get_db)):
+    if not db.query(MonsterStatBlock).filter(MonsterStatBlock.id == monster_id).first():
+        return _mf_error(404, "MONSTER_NOT_FOUND", f"Monster {monster_id!r} not found")
+    return convert_manual_entries_for_owner(db, monster_stat_block_id=monster_id)
 
 
 # ── Private helpers ───────────────────────────────────────────────────────────

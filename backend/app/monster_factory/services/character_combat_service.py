@@ -34,13 +34,18 @@ from ..calculators.auto_turn import (
     AutoTurnTurnInput,
     derive_auto_turn,
 )
-from ..calculators.damage_sources import BreakdownEntry, breakdown_text as compute_breakdown_text
+from ..calculators.damage_sources import (
+    BreakdownEntry,
+    breakdown_text as compute_breakdown_text,
+    parse_dice_notation,
+)
 
 
 # ── Turn summary schemas ──────────────────────────────────────────────────────
 
 class TurnLineItemSummary(BaseModel):
     id: int
+    damage_source_id: int | None = None
     name: str              # resolved: source name when source-backed, else the row's own name
     dice_notation: str | None  # resolved: source dice notation when source-backed, else the row's own
     average_damage: float  # resolved: source average when source-backed, else the row's own average
@@ -121,6 +126,7 @@ def _build_turn_summary(turn: CharacterCombatTurn) -> CharacterTurnSummary:
     line_items = [
         TurnLineItemSummary(
             id=li.id,
+            damage_source_id=li.damage_source_id,
             name=li.entry_name,
             dice_notation=li.entry_dice_notation,
             average_damage=li.entry_average,
@@ -179,6 +185,88 @@ def get_turn_summary(turn_id: int, db: DBSession) -> CharacterTurnSummary:
     if turn is None:
         raise ValueError(f"Turn not found: {turn_id!r}")
     return _build_turn_summary(turn)
+
+
+class ConvertManualResult(BaseModel):
+    converted: list[int]
+    skipped: list[int]
+    created_sources: list[str]
+
+
+def convert_manual_entries_for_owner(
+    db: DBSession,
+    *,
+    character_id: str | None = None,
+    monster_stat_block_id: str | None = None,
+) -> ConvertManualResult:
+    """Group an owner's manual (non-source-backed) line items by name, create or
+    reuse a damage source per group, and relink them at quantity 1. Entries whose
+    dice_notation can't be parsed are left alone and reported in `skipped`.
+
+    Exactly one of character_id / monster_stat_block_id must be given.
+    """
+    assert (character_id is None) != (monster_stat_block_id is None), (
+        "Provide exactly one of character_id or monster_stat_block_id"
+    )
+    owner_turn_filter = (
+        CharacterCombatTurn.character_id == character_id
+        if character_id is not None
+        else CharacterCombatTurn.monster_stat_block_id == monster_stat_block_id
+    )
+    owner_source_filter = (
+        DamageSource.character_id == character_id
+        if character_id is not None
+        else DamageSource.monster_stat_block_id == monster_stat_block_id
+    )
+
+    manual_items = (
+        db.query(CharacterCombatTurnLineItem)
+        .join(CharacterCombatTurn, CharacterCombatTurnLineItem.turn_id == CharacterCombatTurn.id)
+        .filter(owner_turn_filter, CharacterCombatTurnLineItem.damage_source_id.is_(None))
+        .all()
+    )
+
+    skipped: list[int] = []
+    order: list[str] = []
+    groups: dict[str, list[CharacterCombatTurnLineItem]] = {}
+    for li in manual_items:
+        parsed = parse_dice_notation(li.dice_notation) if li.dice_notation else None
+        if parsed is None:
+            skipped.append(li.id)
+            continue
+        if li.name not in groups:
+            groups[li.name] = []
+            order.append(li.name)
+        groups[li.name].append(li)
+
+    converted: list[int] = []
+    created_sources: list[str] = []
+    for name in order:
+        items = groups[name]
+        source = db.query(DamageSource).filter(owner_source_filter, DamageSource.name == name).first()
+        if source is None:
+            dice_count, die_size, flat_modifier = parse_dice_notation(items[0].dice_notation)
+            source = DamageSource(
+                character_id=character_id,
+                monster_stat_block_id=monster_stat_block_id,
+                name=name,
+                damage_dice_count=dice_count,
+                damage_die_size=die_size,
+                flat_modifier=flat_modifier,
+            )
+            db.add(source)
+            db.flush()
+            created_sources.append(name)
+        for li in items:
+            li.damage_source_id = source.id
+            li.quantity = 1
+            li.name = None
+            li.average_damage = None
+            li.dice_notation = None
+            converted.append(li.id)
+
+    db.commit()
+    return ConvertManualResult(converted=converted, skipped=skipped, created_sources=created_sources)
 
 
 def load_character_combat_profile(

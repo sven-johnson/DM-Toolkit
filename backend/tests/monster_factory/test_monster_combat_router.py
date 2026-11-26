@@ -163,12 +163,14 @@ def test_monster_line_item_source_backed_and_manual(client: TestClient, monster_
     assert resp.status_code == 201, resp.text
     assert resp.json()["average_damage"] == pytest.approx(5.5)
     assert resp.json()["quantity"] == 2
+    assert resp.json()["damage_source_id"] == source["id"]
 
     resp = client.post(
         _url(monster_id, f"/turns/{turn['id']}/items"),
         json={"name": "Breath", "average_damage": 15.0, "dice_notation": "4d6"},
     )
     assert resp.status_code == 201, resp.text
+    assert resp.json()["damage_source_id"] is None
 
     resp = client.get(_url(monster_id, "/turns"))
     turn_out = next(t for t in resp.json() if t["id"] == turn["id"])
@@ -183,3 +185,62 @@ def test_monster_line_item_cross_owner_source_rejected(client: TestClient, monst
         json={"damage_source_id": source["id"], "quantity": 1},
     )
     assert resp.status_code == 400
+
+
+# ── Convert manual entries ─────────────────────────────────────────────────────
+
+def test_monster_convert_manual_creates_dedupes_and_relinks(client: TestClient, monster_id):
+    turn = _create_turn(client, monster_id)
+    for _ in range(2):
+        resp = client.post(
+            _url(monster_id, f"/turns/{turn['id']}/items"),
+            json={"name": "Claw", "average_damage": 4.5, "dice_notation": "1d6+1"},
+        )
+        assert resp.status_code == 201
+    resp = client.post(
+        _url(monster_id, f"/turns/{turn['id']}/items"),
+        json={"name": "Special", "average_damage": 10.0, "dice_notation": "see notes"},
+    )
+    assert resp.status_code == 201
+    skipped_id = resp.json()["id"]
+
+    resp = client.post(_url(monster_id, "/turns/convert-manual"))
+    assert resp.status_code == 200, resp.text
+    result = resp.json()
+    assert result["created_sources"] == ["Claw"]
+    assert len(result["converted"]) == 2
+    assert result["skipped"] == [skipped_id]
+
+    resp = client.get(_url(monster_id, "/damage-sources"))
+    assert [s["name"] for s in resp.json()] == ["Claw"]
+
+    resp = client.get(_url(monster_id, f"/turns/{turn['id']}/items"))
+    claw_items = [i for i in resp.json() if i["name"] == "Claw"]
+    assert len(claw_items) == 2
+    assert all(i["quantity"] == 1 and i["damage_source_id"] is not None for i in claw_items)
+
+
+def test_monster_convert_manual_does_not_cross_owners(client: TestClient, monster_id, other_monster_id):
+    turn = _create_turn(client, monster_id)
+    client.post(
+        _url(monster_id, f"/turns/{turn['id']}/items"),
+        json={"name": "Claw", "average_damage": 4.5, "dice_notation": "1d6+1"},
+    )
+    other_turn = _create_turn(client, other_monster_id)
+    client.post(
+        _url(other_monster_id, f"/turns/{other_turn['id']}/items"),
+        json={"name": "Claw", "average_damage": 9.0, "dice_notation": "2d6+2"},
+    )
+
+    resp = client.post(_url(monster_id, "/turns/convert-manual"))
+    assert resp.status_code == 200
+    assert resp.json()["created_sources"] == ["Claw"]
+
+    # The other monster's manual entry is untouched by this call.
+    resp = client.get(_url(other_monster_id, f"/turns/{other_turn['id']}/items"))
+    assert resp.json()[0]["damage_source_id"] is None
+
+
+def test_monster_convert_manual_not_found(client: TestClient):
+    resp = client.post(_url("does-not-exist", "/turns/convert-manual"))
+    assert resp.status_code == 404

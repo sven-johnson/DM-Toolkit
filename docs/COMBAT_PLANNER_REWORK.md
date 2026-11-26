@@ -1044,7 +1044,7 @@ Do not write any code until I approve the plan.
 
 ### Task 4.3 - Turn Editor Uses Damage Sources
 
-**Status:** [ ] Not started
+**Status:** [x] Complete
 
 **Depends on:** Task 4.2 complete
 
@@ -1076,13 +1076,13 @@ Do not write any code until I approve the plan.
 ```
 
 **Completion Criteria:**
-- [ ] Add damage source picker with quantity works
-- [ ] Custom manual entries still supported
-- [ ] Breakdown text and totals update live
-- [ ] Convert manual entries button works and reports results
-- [ ] Same component works for monsters
-- [ ] Reorder, autosave, and primary handling still work
-- [ ] No TypeScript errors
+- [x] Add damage source picker with quantity works
+- [x] Custom manual entries still supported
+- [x] Breakdown text and totals update live
+- [x] Convert manual entries button works and reports results
+- [x] Same component works for monsters (generic `TurnEditor` + config proven by component tests in both owner modes; a real monster page to mount it on is Task 4.4)
+- [x] Reorder, autosave, and primary handling still work
+- [x] No TypeScript errors
 
 ---
 

@@ -25,10 +25,11 @@ from ..models import (
     StatDefinition,
     User,
 )
-from ..monster_factory.calculators.damage_sources import parse_dice_notation
 from ..monster_factory.services.character_combat_service import (
     CharacterTurnSummary,
+    ConvertManualResult,
     TurnLineItemSummary,
+    convert_manual_entries_for_owner,
     enforce_primary_turn,
     get_character_turns,
     get_turn_summary,
@@ -336,11 +337,6 @@ class ReorderItem(BaseModel):
     id: int
     sort_order: int
 
-class ConvertManualResult(BaseModel):
-    converted: list[int]
-    skipped: list[int]
-    created_sources: list[str]
-
 # ── Turn helpers ──────────────────────────────────────────────────────────────
 
 def _get_turn_or_404(turn_id: int, character_id: str, db: DBSession) -> CharacterCombatTurn:
@@ -472,8 +468,8 @@ def reorder_line_items(
 
 def _line_item_to_summary(li: CharacterCombatTurnLineItem) -> TurnLineItemSummary:
     return TurnLineItemSummary(
-        id=li.id, name=li.entry_name, dice_notation=li.entry_dice_notation,
-        average_damage=li.entry_average, quantity=li.quantity,
+        id=li.id, damage_source_id=li.damage_source_id, name=li.entry_name,
+        dice_notation=li.entry_dice_notation, average_damage=li.entry_average, quantity=li.quantity,
         is_bonus_action=li.is_bonus_action, notes=li.notes, sort_order=li.sort_order,
     )
 
@@ -608,55 +604,7 @@ def convert_manual_entries(
     _: User = Depends(get_current_user),
 ) -> ConvertManualResult:
     _get_character_or_404(character_id, db)
-    manual_items = (
-        db.query(CharacterCombatTurnLineItem)
-        .join(CharacterCombatTurn, CharacterCombatTurnLineItem.turn_id == CharacterCombatTurn.id)
-        .filter(
-            CharacterCombatTurn.character_id == character_id,
-            CharacterCombatTurnLineItem.damage_source_id.is_(None),
-        )
-        .all()
-    )
-
-    skipped: list[int] = []
-    order: list[str] = []
-    groups: dict[str, list[CharacterCombatTurnLineItem]] = {}
-    for li in manual_items:
-        parsed = parse_dice_notation(li.dice_notation) if li.dice_notation else None
-        if parsed is None:
-            skipped.append(li.id)
-            continue
-        if li.name not in groups:
-            groups[li.name] = []
-            order.append(li.name)
-        groups[li.name].append(li)
-
-    converted: list[int] = []
-    created_sources: list[str] = []
-    for name in order:
-        items = groups[name]
-        source = db.query(DamageSource).filter(
-            DamageSource.character_id == character_id, DamageSource.name == name
-        ).first()
-        if source is None:
-            dice_count, die_size, flat_modifier = parse_dice_notation(items[0].dice_notation)
-            source = DamageSource(
-                character_id=character_id, name=name,
-                damage_dice_count=dice_count, damage_die_size=die_size, flat_modifier=flat_modifier,
-            )
-            db.add(source)
-            db.flush()
-            created_sources.append(name)
-        for li in items:
-            li.damage_source_id = source.id
-            li.quantity = 1
-            li.name = None
-            li.average_damage = None
-            li.dice_notation = None
-            converted.append(li.id)
-
-    db.commit()
-    return ConvertManualResult(converted=converted, skipped=skipped, created_sources=created_sources)
+    return convert_manual_entries_for_owner(db, character_id=character_id)
 
 # ── Damage sources ─────────────────────────────────────────────────────────────
 

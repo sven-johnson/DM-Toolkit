@@ -6,8 +6,8 @@ import {
   useStatDefinitions,
   useUpsertStats,
 } from '../../hooks/useCombatStats'
+import { CharacterTurnEditor } from './CharacterTurnEditor'
 import { DamageSourcesPanel } from './DamageSourcesPanel'
-import { TurnEditor } from './TurnEditor'
 import './CombatStatsEditor.css'
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -129,7 +129,7 @@ export function CombatStatsEditor({ characterId, characterLevel, campaignId }: P
       {/* ── Tab 3: Damage Turns ── */}
       {subTab === 'abilities' && (
         <div role="tabpanel">
-          <TurnEditor characterId={characterId} characterLevel={characterLevel} />
+          <CharacterTurnEditor characterId={characterId} />
         </div>
       )}
     </div>

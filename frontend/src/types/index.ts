@@ -390,10 +390,12 @@ export interface StatOut {
 
 // ── Combat turn types ─────────────────────────────────────────────────────────
 
-export type TurnType = 'nova' | 'sustained' | 'variant'
+/** nova | sustained | variant for characters; standard | variant for monsters. */
+export type TurnType = 'nova' | 'sustained' | 'standard' | 'variant'
 
 export interface TurnLineItemSummary {
   id: number
+  damage_source_id: number | null
   /** Resolved: the damage source's name when source-backed, else the row's own name. */
   name: string
   /** Resolved: the damage source's dice notation when source-backed, else the row's own. */

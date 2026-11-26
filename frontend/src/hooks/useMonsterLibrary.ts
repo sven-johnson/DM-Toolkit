@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import apiClient from '../api/client'
 import type {
   CharacterTurnSummary,
+  ConvertManualResult,
   CreateLineItemInput,
   CreateTurnInput,
   ReorderItemInput,
@@ -298,10 +299,10 @@ export function useReorderMonsterTurns(monsterId: string) {
   })
 }
 
-export function useCreateMonsterLineItem(monsterId: string, turnId: number) {
+export function useCreateMonsterLineItem(monsterId: string) {
   const queryClient = useQueryClient()
-  return useMutation<TurnLineItemSummary, Error, CreateLineItemInput>({
-    mutationFn: async (body) => {
+  return useMutation<TurnLineItemSummary, Error, { turnId: number } & CreateLineItemInput>({
+    mutationFn: async ({ turnId, ...body }) => {
       const { data } = await apiClient.post<TurnLineItemSummary>(
         `${BASE}/${monsterId}/turns/${turnId}/items`,
         body,
@@ -315,10 +316,10 @@ export function useCreateMonsterLineItem(monsterId: string, turnId: number) {
   })
 }
 
-export function useUpdateMonsterLineItem(monsterId: string, turnId: number) {
+export function useUpdateMonsterLineItem(monsterId: string) {
   const queryClient = useQueryClient()
-  return useMutation<TurnLineItemSummary, Error, { itemId: number } & UpdateLineItemInput>({
-    mutationFn: async ({ itemId, ...body }) => {
+  return useMutation<TurnLineItemSummary, Error, { turnId: number; itemId: number } & UpdateLineItemInput>({
+    mutationFn: async ({ turnId, itemId, ...body }) => {
       const { data } = await apiClient.put<TurnLineItemSummary>(
         `${BASE}/${monsterId}/turns/${turnId}/items/${itemId}`,
         body,
@@ -332,10 +333,10 @@ export function useUpdateMonsterLineItem(monsterId: string, turnId: number) {
   })
 }
 
-export function useDeleteMonsterLineItem(monsterId: string, turnId: number) {
+export function useDeleteMonsterLineItem(monsterId: string) {
   const queryClient = useQueryClient()
-  return useMutation<void, Error, number>({
-    mutationFn: async (itemId) => {
+  return useMutation<void, Error, { turnId: number; itemId: number }>({
+    mutationFn: async ({ turnId, itemId }) => {
       await apiClient.delete(`${BASE}/${monsterId}/turns/${turnId}/items/${itemId}`)
     },
     onSuccess: () => {
@@ -345,18 +346,35 @@ export function useDeleteMonsterLineItem(monsterId: string, turnId: number) {
   })
 }
 
-export function useReorderMonsterLineItems(monsterId: string, turnId: number) {
+export function useReorderMonsterLineItems(monsterId: string) {
   const queryClient = useQueryClient()
-  return useMutation<{ updated: number }, Error, ReorderItemInput[]>({
-    mutationFn: async (body) => {
+  return useMutation<{ updated: number }, Error, { turnId: number; items: ReorderItemInput[] }>({
+    mutationFn: async ({ turnId, items }) => {
       const { data } = await apiClient.put<{ updated: number }>(
         `${BASE}/${monsterId}/turns/${turnId}/items/reorder`,
-        body,
+        items,
       )
       return data
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: _monsterTurnsKey(monsterId) })
+    },
+  })
+}
+
+/** Groups manual line items by name+dice, creates/reuses a damage source per
+ * group, and relinks them at quantity 1. Entries that can't be parsed as
+ * dice notation are left alone and reported in `skipped`. */
+export function useConvertMonsterManualEntries(monsterId: string) {
+  const queryClient = useQueryClient()
+  return useMutation<ConvertManualResult, Error, void>({
+    mutationFn: async () => {
+      const { data } = await apiClient.post<ConvertManualResult>(`${BASE}/${monsterId}/turns/convert-manual`)
+      return data
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: _monsterTurnsKey(monsterId) })
+      void queryClient.invalidateQueries({ queryKey: _monsterSourcesKey(monsterId) })
     },
   })
 }
