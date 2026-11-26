@@ -75,7 +75,7 @@ from ..monster_factory.calculators.encounter_orchestrator import (
     generate_encounter,
     rebalance_encounter,
 )
-from ..monster_factory.calculators.budget import TallyResult
+from ..monster_factory.calculators.budget import PartySnapshot, TallyResult
 from ..monster_factory.calculators.party_profile import PartyMember
 from ..monster_factory.calculators.quickstart import DraftMonsterSlot, DraftPlannedCombat, PresetInput, SlotOverride
 from ..monster_factory.export.dndbeyond import DnDBeyondExport, generate_dndbeyond_export
@@ -183,6 +183,19 @@ class SaveAsTemplateIn(BaseModel):
     description: str | None = None
 
 
+class EncounterTemplateUpdateIn(BaseModel):
+    name: str | None = None
+    description: str | None = None
+
+
+class EncounterTemplateSlotUpdateIn(BaseModel):
+    label: str | None = None
+    default_count: int | None = Field(None, ge=1)
+    hp_share_pct: int | None = Field(None, ge=0, le=100)
+    damage_share_pct: int | None = Field(None, ge=0, le=100)
+    attacks_per_round: int | None = Field(None, ge=1)
+
+
 class EncounterEntryIn(BaseModel):
     """Either an existing library monster (monster_stat_block_id) or an inline
     combat-local monster, matching the MonsterLibraryCreate field set."""
@@ -226,6 +239,19 @@ class EntryWriteOut(BaseModel):
     tally: TallyResult
 
 
+class QuickstartPartyOverrideIn(BaseModel):
+    """Lets the wizard's Party step edit what the campaign would otherwise
+    supply, without touching the campaign's own characters."""
+
+    party_size: int = Field(..., ge=1)
+    total_hp: float = Field(..., ge=0)
+    lowest_hp: float = Field(..., ge=0)
+    avg_ac: float = Field(..., ge=0)
+    avg_attack_bonus: float | None = None
+    party_nova: float = Field(..., ge=0)
+    party_sustained: float = Field(..., ge=0)
+
+
 class QuickstartIn(BaseModel):
     template_id: str
     campaign_id: str
@@ -233,6 +259,7 @@ class QuickstartIn(BaseModel):
     preset_id: str | None = None
     preset: PresetInput | None = None
     slot_overrides: dict[str, SlotOverride] = Field(default_factory=dict)
+    party_override: QuickstartPartyOverrideIn | None = None
 
     @model_validator(mode="after")
     def _check_shape(self) -> "QuickstartIn":
@@ -715,6 +742,68 @@ def get_encounter_template(template_id: str, db: Session = Depends(get_db)) -> E
     return template
 
 
+@router.put("/encounter-templates/{template_id}", response_model=EncounterTemplateOut)
+def update_encounter_template(
+    template_id: str, body: EncounterTemplateUpdateIn, db: Session = Depends(get_db)
+) -> EncounterTemplateOut:
+    template = (
+        db.query(EncounterTemplate)
+        .options(selectinload(EncounterTemplate.slots).selectinload(EncounterTemplateSlot.combat_role))
+        .filter(EncounterTemplate.id == template_id)
+        .first()
+    )
+    if not template:
+        raise HTTPException(status_code=404, detail="Encounter template not found")
+    if not template.is_custom:
+        raise HTTPException(status_code=403, detail="Cannot edit seeded encounter templates.")
+    for field, value in body.model_dump(exclude_unset=True).items():
+        setattr(template, field, value)
+    db.commit()
+    db.refresh(template)
+    return template
+
+
+@router.put(
+    "/encounter-templates/{template_id}/slots/{slot_id}", response_model=EncounterTemplateSlotOut
+)
+def update_encounter_template_slot(
+    template_id: str, slot_id: str, body: EncounterTemplateSlotUpdateIn, db: Session = Depends(get_db)
+) -> EncounterTemplateSlotOut:
+    template = db.query(EncounterTemplate).filter(EncounterTemplate.id == template_id).first()
+    if not template:
+        raise HTTPException(status_code=404, detail="Encounter template not found")
+    if not template.is_custom:
+        raise HTTPException(status_code=403, detail="Cannot edit seeded encounter templates.")
+    slot = (
+        db.query(EncounterTemplateSlot)
+        .options(selectinload(EncounterTemplateSlot.combat_role))
+        .filter(
+            EncounterTemplateSlot.id == slot_id,
+            EncounterTemplateSlot.encounter_template_id == template_id,
+        )
+        .first()
+    )
+    if not slot:
+        raise HTTPException(status_code=404, detail="Template slot not found")
+    for field, value in body.model_dump(exclude_unset=True).items():
+        setattr(slot, field, value)
+    db.commit()
+    db.refresh(slot)
+    return slot
+
+
+@router.delete("/encounter-templates/{template_id}", status_code=204)
+def delete_encounter_template(template_id: str, db: Session = Depends(get_db)) -> Response:
+    template = db.query(EncounterTemplate).filter(EncounterTemplate.id == template_id).first()
+    if not template:
+        raise HTTPException(status_code=404, detail="Encounter template not found")
+    if not template.is_custom:
+        raise HTTPException(status_code=403, detail="Cannot delete seeded encounter templates.")
+    db.delete(template)
+    db.commit()
+    return Response(status_code=204)
+
+
 # ── Calculation endpoints (no persistence) ───────────────────────────────────
 
 @router.post("/generate", response_model=GeneratedEncounter)
@@ -890,11 +979,15 @@ def save_encounter(body: SaveEncounterIn, db: Session = Depends(get_db)):
         db.flush()
 
         if body.campaign_id:
+            # Same reasoning as the blank-combat branch below: a campaign
+            # with no characters yet can't fail the whole create. The
+            # quickstart wizard's own party_override step is exactly how the
+            # DM supplies party numbers in that case (Task 4.8), applied by
+            # the caller as a follow-up update after this create succeeds.
             try:
                 _refresh_party(saved_enc, db)
-            except ValueError as exc:
-                db.rollback()
-                return _mf_error(400, "INVALID_INPUT", str(exc))
+            except ValueError:
+                pass
 
         for sort_idx, slot in enumerate(draft.slots):
             slot_monster = _materialize_draft_slot(
@@ -1236,9 +1329,13 @@ def delete_encounter_entry(encounter_id: str, entry_id: str, db: Session = Depen
 
 @router.post("/quickstart", response_model=DraftPlannedCombat)
 def quickstart(body: QuickstartIn, db: Session = Depends(get_db)):
+    party_override = (
+        PartySnapshot(**body.party_override.model_dump()) if body.party_override is not None else None
+    )
     request = QuickstartRequest(
         template_id=body.template_id, campaign_id=body.campaign_id, gm_profile_id=body.gm_profile_id,
         preset_id=body.preset_id, preset=body.preset, slot_overrides=body.slot_overrides,
+        party_override=party_override,
     )
     try:
         return build_quickstart_draft_for_request(request, db)

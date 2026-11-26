@@ -336,6 +336,7 @@ class QuickstartRequest:
         preset_id: str | None,
         preset: PresetInput | None,
         slot_overrides: dict[str, SlotOverride],
+        party_override: PartySnapshot | None = None,
     ) -> None:
         self.template_id = template_id
         self.campaign_id = campaign_id
@@ -343,6 +344,7 @@ class QuickstartRequest:
         self.preset_id = preset_id
         self.preset = preset
         self.slot_overrides = slot_overrides
+        self.party_override = party_override
 
 
 def _gm_settings_from_profile(profile: GMProfile) -> GmSettingsInput:
@@ -384,7 +386,9 @@ def build_quickstart_draft_for_request(body: QuickstartRequest, db: DBSession) -
     profile = _load_profile(body.gm_profile_id, db)
     gm_settings = _gm_settings_from_profile(profile)
     available_flavors = _load_flavors(db)
-    party = party_snapshot_from_campaign(body.campaign_id, db)
+    party = body.party_override if body.party_override is not None else party_snapshot_from_campaign(
+        body.campaign_id, db
+    )
 
     rs_orm = get_campaign_rule_system(body.campaign_id, db)
     rule_system = get_rule_system(rs_orm.slug)

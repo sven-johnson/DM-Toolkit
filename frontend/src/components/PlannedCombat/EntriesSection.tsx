@@ -6,6 +6,7 @@ import { DistributeRemainderControl } from './DistributeRemainderControl'
 import { EntriesTable } from './EntriesTable'
 import { AddEntryRow } from './AddEntryRow'
 import { PartyAttackBonusInput } from './PartyAttackBonusInput'
+import { SaveAsTemplateButton } from './SaveAsTemplateButton'
 import './PlannedCombat.css'
 
 export function EntriesSection({ encounter }: { encounter: SavedEncounter }) {
@@ -15,7 +16,10 @@ export function EntriesSection({ encounter }: { encounter: SavedEncounter }) {
 
   return (
     <section className="pcb-entries-section">
-      <h2>Entries</h2>
+      <div className="pcb-section-header">
+        <h2>Entries</h2>
+        <SaveAsTemplateButton encounterId={encounter.id} />
+      </div>
 
       {encounter.party_avg_attack_bonus === null && (
         <PartyAttackBonusInput encounterId={encounter.id} />

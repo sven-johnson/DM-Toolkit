@@ -1,7 +1,7 @@
 // Planned combat, preset, quickstart, and name-suggestion types (Combat
 // Planner rework Tasks 1.3/1.5/2.3/3.3).
 
-import type { ModelAdjustments, TallyResult } from '../lib/combatBudget'
+import type { ModelAdjustments, PartySnapshot, TallyResult } from '../lib/combatBudget'
 import type { MonsterLibraryCreate, MonsterStatBlock } from './monsterLibrary'
 
 // ── Difficulty presets (GM-profile scoped, distinct from the static Preset
@@ -227,6 +227,8 @@ export interface QuickstartInput {
   preset_id?: string | null
   preset?: PresetInput | null
   slot_overrides?: Record<string, SlotOverride>
+  /** Lets the wizard's Party step edit what the campaign would otherwise supply. */
+  party_override?: PartySnapshot | null
 }
 
 export interface DraftDamageSource {

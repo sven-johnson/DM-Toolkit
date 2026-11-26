@@ -6,6 +6,7 @@ import type {
   CreatureArchetype,
   DnDBeyondExport,
   EncounterTemplate,
+  EncounterTemplateSlot,
   GenerateEncounterInput,
   GeneratedEncounter,
   GeneratedMonster,
@@ -63,6 +64,61 @@ export function useEncounterTemplate(id: string | null) {
       return data
     },
     enabled: !!id,
+  })
+}
+
+/** Edit/delete are rejected by the backend (403) for seeded (non-custom)
+ * templates -- callers should only offer these for is_custom templates. */
+export function useUpdateEncounterTemplate() {
+  const queryClient = useQueryClient()
+  return useMutation<EncounterTemplate, Error, { id: string; name?: string; description?: string | null }>({
+    mutationFn: async ({ id, ...body }) => {
+      const { data } = await apiClient.put<EncounterTemplate>(`${BASE}/encounter-templates/${id}`, body)
+      return data
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['monster-factory', 'encounter-templates'] })
+    },
+  })
+}
+
+export function useUpdateEncounterTemplateSlot() {
+  const queryClient = useQueryClient()
+  return useMutation<
+    EncounterTemplateSlot,
+    Error,
+    {
+      templateId: string
+      slotId: string
+      label?: string | null
+      default_count?: number
+      hp_share_pct?: number | null
+      damage_share_pct?: number | null
+      attacks_per_round?: number | null
+    }
+  >({
+    mutationFn: async ({ templateId, slotId, ...body }) => {
+      const { data } = await apiClient.put<EncounterTemplateSlot>(
+        `${BASE}/encounter-templates/${templateId}/slots/${slotId}`,
+        body,
+      )
+      return data
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['monster-factory', 'encounter-templates'] })
+    },
+  })
+}
+
+export function useDeleteEncounterTemplate() {
+  const queryClient = useQueryClient()
+  return useMutation<void, Error, string>({
+    mutationFn: async (id) => {
+      await apiClient.delete(`${BASE}/encounter-templates/${id}`)
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['monster-factory', 'encounter-templates'] })
+    },
   })
 }
 

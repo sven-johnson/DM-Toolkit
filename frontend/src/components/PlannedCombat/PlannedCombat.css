@@ -492,3 +492,86 @@
   font-size: 0.78rem;
   flex-shrink: 0;
 }
+
+/* ── Quickstart wizard (Task 4.8) ─────────────────────────────────────────── */
+
+.pcb-wizard-modal { max-width: 640px; }
+
+.pcb-template-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.6rem;
+  margin: 0.75rem 0;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.pcb-template-card {
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-input);
+  padding: 0.6rem 0.75rem;
+  cursor: pointer;
+  font-size: 0.82rem;
+  color: var(--text);
+}
+
+.pcb-template-card p {
+  margin: 0.25rem 0;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+}
+
+.pcb-template-card ul {
+  margin: 0.25rem 0 0;
+  padding-left: 1rem;
+  font-size: 0.76rem;
+  color: var(--text-muted);
+}
+
+.pcb-template-card--selected {
+  border-color: var(--accent);
+  background: rgba(91, 106, 255, 0.1);
+}
+
+.pcb-names-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0.75rem 0;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.pcb-names-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.pcb-names-row > span {
+  flex-shrink: 0;
+  width: 110px;
+  font-size: 0.82rem;
+  color: var(--text-muted);
+}
+
+.pcb-preview-slots,
+.pcb-preview-warnings {
+  margin: 0.5rem 0;
+  padding-left: 1.1rem;
+  font-size: 0.85rem;
+}
+
+.pcb-preview-warnings { color: #c88c10; }
+
+.pcb-wizard-selection { margin-top: 1rem; border-top: 1px solid var(--border); padding-top: 0.5rem; }
+
+.pcb-save-template {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.pcb-save-template input { width: 180px; }

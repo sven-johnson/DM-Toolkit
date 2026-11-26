@@ -1433,7 +1433,7 @@ Warning copy is plain and specific, e.g. "Claw averages 31 damage, which is 94% 
 
 ### Task 4.8 - Quickstart Wizard and Templates
 
-**Status:** [ ] Not started
+**Status:** [x] Complete
 
 **Depends on:** Task 4.6 complete
 
@@ -1469,12 +1469,55 @@ the builder. The draft is only a starting point. State this in the wizard copy.
 ```
 
 **Completion Criteria:**
-- [ ] Wizard steps work end to end and create a planned combat
-- [ ] Preview shows suggestion deltas versus the budget
-- [ ] Save as template round-trips through the wizard
-- [ ] Template editor handles share sums
-- [ ] Quickstart monsters start combat-local
-- [ ] No TypeScript errors
+- [x] Wizard steps work end to end and create a planned combat
+- [x] Preview shows suggestion deltas versus the budget
+- [x] Save as template round-trips through the wizard
+- [x] Template editor handles share sums
+- [x] Quickstart monsters start combat-local
+- [x] No TypeScript errors
+
+**Implementation notes:**
+- Added a planned-combats list page (`/planned-combats`) that didn't exist before this task -- the
+  wizard's prompt names it as an entry point, but Task 4.5 deliberately skipped it (out of that task's
+  scope) and the Nav link went straight to `/planned-combats/new`, creating a fresh blank combat on
+  every click. The Nav link now points at the list; `/planned-combats/new` (auto-create + redirect)
+  is unchanged. The list also links to `/planned-combats/templates` (new) for template management.
+- Backend additions needed for this task (none of this existed before): `PUT /encounter-templates/{id}`
+  and `PUT .../slots/{slot_id}` (edit) and `DELETE /encounter-templates/{id}`, all 403 for seeded
+  (non-custom) templates -- mirrors the existing `delete_ability_flavor` seeded/custom pattern. The
+  frontend `EncounterTemplateSlot` type was also missing `label`/`hp_share_pct`/`damage_share_pct`/
+  `attacks_per_round`, present on the backend schema but never read by anything until now.
+- `QuickstartIn` had no way to override the party the campaign would otherwise supply, so the wizard's
+  "Party: loaded from the campaign (editable)" step had nothing to edit *into* -- added an optional
+  `party_override` (a full `PartySnapshot`) that the quickstart calculation uses in place of
+  `party_snapshot_from_campaign` when given.
+- Persisting a quickstart draft (`POST /encounters` with `draft`) still re-snapshots the party from
+  the campaign on create, which would silently discard the wizard's party_override the DM just
+  reviewed in Preview. Fixed the same way as Task 4.5's blank-combat path: a campaign with no
+  characters yet no longer fails the whole create; the wizard's `handleCreate` reapplies its own
+  party_override as a follow-up `PUT` once the id is known, so the created combat matches what
+  Preview showed. (A plain `apiClient` call, not `useUpdatePlannedCombat(id)` -- that hook bakes the
+  id into the URL at hook-creation time, and the id here is only known after the create resolves.)
+- Found and fixed a real seed-script gap while live-testing: the e2e stack's `seed_e2e.py` does a hard
+  `Base.metadata.drop_all` + `create_all` reset, which recreates the schema but skips the *data* two
+  migrations (0011, 0012) insert directly via `op.execute` -- the 11 combat role archetypes and 8
+  seeded encounter templates. A real deployment running `alembic upgrade head` once would have them
+  permanently; the e2e DB never did, because this reset wipes them every run. `seed_e2e.py` now
+  re-inserts that same reference data after its reset, with a comment to keep it in sync with those
+  migrations by hand.
+- Step 5's Preview shows budget-vs-achieved for both HP and damage as plain text ("Budget 140 HP,
+  draft allocates 140 HP (100%)" etc.) rather than reusing the `TallyStrip` component literally --
+  `DraftPlannedCombat` isn't a `SavedEncounter` (no `tally`, no `resolved_entries`, and the quickstart
+  calculator never computes rounds-to-TPK/rounds-to-clear), so there's nothing for a literal reuse to
+  read. The same HP/damage budget-vs-achieved numbers the tally strip would show are still displayed.
+- Quickstart-created monsters are `is_saved_template=False` by construction in `_materialize_draft_slot`
+  (unchanged, pre-existing Task 3.3 behavior) -- confirmed, not re-implemented.
+- Verified live against the e2e Playwright/MySQL stack end to end: template -> preset -> party
+  override (the seeded campaign has no characters, exercising the override path for real) -> renaming
+  a slot in Names -> Preview's budget/damage lines -> Create, landing in the builder with the renamed
+  monster present; then Save as template from the builder, editing the new custom template's HP
+  share in Template Management (confirmed persisted after reload), deleting it, and confirming a
+  seeded template shows no edit/delete affordances.
 
 ---
 

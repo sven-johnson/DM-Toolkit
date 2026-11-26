@@ -44,6 +44,10 @@ export interface EncounterTemplateSlot {
   default_count: number
   is_required: boolean
   sort_order: number
+  label: string | null
+  hp_share_pct: number | null
+  damage_share_pct: number | null
+  attacks_per_round: number | null
 }
 
 export interface EncounterTemplate {

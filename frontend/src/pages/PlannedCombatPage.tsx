@@ -8,6 +8,7 @@ import { PartyStrip } from '../components/PlannedCombat/PartyStrip'
 import { TallyStrip } from '../components/PlannedCombat/TallyStrip'
 import { EntriesSection } from '../components/PlannedCombat/EntriesSection'
 import { WarningsPanel } from '../components/PlannedCombat/WarningsPanel'
+import { QuickstartWizard } from '../components/PlannedCombat/QuickstartWizard'
 import './PlannedCombatPage.css'
 
 export function PlannedCombatPage() {
@@ -63,6 +64,8 @@ export function PlannedCombatPage() {
     nameTimerRef.current = setTimeout(() => updateCombat.mutate({ name: value }), 600)
   }
 
+  const [wizardOpen, setWizardOpen] = useState(false)
+
   if (isNew || isLoading) {
     return (
       <div className="page">
@@ -90,7 +93,17 @@ export function PlannedCombatPage() {
           value={name}
           onChange={(e) => handleNameChange(e.target.value)}
         />
+        <button type="button" className="btn-ghost" onClick={() => setWizardOpen(true)}>
+          Quickstart
+        </button>
       </div>
+
+      {wizardOpen && (
+        <QuickstartWizard
+          gmProfileId={encounter.gm_profile_id ?? defaultProfile?.id ?? null}
+          onClose={() => setWizardOpen(false)}
+        />
+      )}
 
       <WarningsPanel encounter={encounter} />
 

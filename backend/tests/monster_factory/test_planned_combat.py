@@ -505,6 +505,87 @@ def test_quickstart_with_real_profile_returns_draft(
     assert db.query(SavedEncounter).count() == before
 
 
+def test_quickstart_party_override_bypasses_the_campaign_party(
+    client: TestClient, db: DBSession, campaign_id: str, combat_role_id: str, gm_profile_id: str
+):
+    """The campaign has zero characters -- party_snapshot_from_campaign would
+    raise -- but an explicit party_override lets the wizard's Party step
+    (Task 4.8) size the draft anyway."""
+    _seed_rule_system(db)
+
+    template = EncounterTemplate(id=str(uuid.uuid4()), name="Override Test", is_custom=True)
+    db.add(template)
+    db.flush()
+    db.add(EncounterTemplateSlot(
+        id=str(uuid.uuid4()), encounter_template_id=template.id,
+        combat_role_archetype_id=combat_role_id, default_count=1, sort_order=0,
+        hp_share_pct=100, damage_share_pct=100,
+    ))
+    db.commit()
+
+    resp = client.post(f"{MF}/quickstart", json={
+        "template_id": template.id, "campaign_id": campaign_id, "gm_profile_id": gm_profile_id,
+        "preset": {
+            "nova_rounds": 1.0, "sustained_rounds": 2.0, "tpk_rounds": 6.0,
+            "target_player_hit_pct": 55, "target_monster_hit_pct": 60,
+        },
+        "party_override": {
+            "party_size": 4, "total_hp": 160.0, "lowest_hp": 30.0, "avg_ac": 15.0,
+            "avg_attack_bonus": 6.0, "party_nova": 80.0, "party_sustained": 30.0,
+        },
+    })
+    assert resp.status_code == 200, resp.text
+    draft = resp.json()
+    # hp_budget = 1*80 + 2*30 = 140; single 100%-share slot gets it all.
+    assert draft["hp_budget"] == pytest.approx(140.0)
+
+
+def test_create_from_draft_with_empty_campaign_still_succeeds(
+    client: TestClient, db: DBSession, campaign_id: str, combat_role_id: str, gm_profile_id: str
+):
+    """Same empty-campaign tolerance as the blank-combat create path, but for
+    the draft-from-quickstart path (Task 4.8) -- the wizard's own
+    party_override is how the DM supplies party data in this case, applied
+    as a follow-up update after create, so this path must not reject the
+    create outright."""
+    _seed_rule_system(db)
+
+    template = EncounterTemplate(id=str(uuid.uuid4()), name="Draft Create Test", is_custom=True)
+    db.add(template)
+    db.flush()
+    db.add(EncounterTemplateSlot(
+        id=str(uuid.uuid4()), encounter_template_id=template.id,
+        combat_role_archetype_id=combat_role_id, default_count=1, sort_order=0,
+        hp_share_pct=100, damage_share_pct=100,
+    ))
+    db.commit()
+
+    resp = client.get(f"{MF}/profiles/{gm_profile_id}/presets")
+    preset_id = resp.json()[0]["id"]
+
+    resp = client.post(f"{MF}/quickstart", json={
+        "template_id": template.id, "campaign_id": campaign_id, "gm_profile_id": gm_profile_id,
+        "preset_id": preset_id,
+        "party_override": {
+            "party_size": 4, "total_hp": 160.0, "lowest_hp": 30.0, "avg_ac": 15.0,
+            "avg_attack_bonus": 6.0, "party_nova": 80.0, "party_sustained": 30.0,
+        },
+    })
+    assert resp.status_code == 200, resp.text
+    draft = resp.json()
+
+    resp = client.post(f"{MF}/encounters", json={
+        "draft": draft, "name": draft["template_name"], "gm_profile_id": gm_profile_id,
+        "campaign_id": campaign_id, "preset_id": preset_id,
+    })
+    assert resp.status_code == 201, resp.text
+    encounter = resp.json()
+    assert len(encounter["encounter_monsters"]) == 1
+    # No characters in this campaign, so the create-time refresh leaves the
+    # zero-default snapshot -- the caller (the wizard) reapplies party_override.
+    assert encounter["party_total_hp"] == 0.0
+
+
 def test_save_as_template_round_trips_shares_into_quickstart(
     client: TestClient, db: DBSession, campaign_id: str, combat_role_id: str, gm_profile_id: str
 ):
@@ -549,6 +630,63 @@ def test_save_as_template_round_trips_shares_into_quickstart(
     draft = resp.json()
     draft_shares = sorted((s["hp_share_pct"] for s in draft["slots"]), reverse=True)
     assert draft_shares == [pytest.approx(75.0, abs=0.5), pytest.approx(25.0, abs=0.5)]
+
+
+def test_edit_and_delete_custom_template(client: TestClient, db: DBSession, combat_role_id: str):
+    monster = _create_monster(client, combat_role_id)
+    encounter_id = str(uuid.uuid4())
+    db.add(SavedEncounter(
+        id=encounter_id, name="Share Source", difficulty="medium",
+        party_size=1, party_avg_level=1, party_avg_hp=10.0, party_total_hp=10.0,
+        party_lowest_hp=10, party_avg_ac=10.0, party_nova_damage=10.0, party_sustained_damage=5.0,
+        expected_rounds=3.0, expected_rounds_min=2.0, expected_rounds_max=4.0,
+    ))
+    db.add(SavedEncounterMonster(
+        id=str(uuid.uuid4()), saved_encounter_id=encounter_id,
+        monster_stat_block_id=monster["id"], count=1, sort_order=0, hp_each=10,
+    ))
+    db.commit()
+
+    resp = client.post(f"{MF}/encounters/{encounter_id}/save-as-template", json={"name": "Editable"})
+    assert resp.status_code == 201, resp.text
+    template = resp.json()
+    slot_id = template["slots"][0]["id"]
+
+    resp = client.put(f"{MF}/encounter-templates/{template['id']}", json={"name": "Renamed"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["name"] == "Renamed"
+
+    resp = client.put(
+        f"{MF}/encounter-templates/{template['id']}/slots/{slot_id}",
+        json={"label": "Brute Squad", "default_count": 3, "hp_share_pct": 80},
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["label"] == "Brute Squad"
+    assert body["default_count"] == 3
+    assert body["hp_share_pct"] == 80
+
+    resp = client.delete(f"{MF}/encounter-templates/{template['id']}")
+    assert resp.status_code == 204
+    assert client.get(f"{MF}/encounter-templates/{template['id']}").status_code == 404
+
+
+def test_seeded_template_cannot_be_edited_or_deleted(client: TestClient, db: DBSession, combat_role_id: str):
+    template = EncounterTemplate(id=str(uuid.uuid4()), name="Seeded", is_custom=False)
+    db.add(template)
+    db.flush()
+    slot = EncounterTemplateSlot(
+        id=str(uuid.uuid4()), encounter_template_id=template.id,
+        combat_role_archetype_id=combat_role_id, default_count=1, sort_order=0,
+    )
+    db.add(slot)
+    db.commit()
+
+    assert client.put(f"{MF}/encounter-templates/{template.id}", json={"name": "Hacked"}).status_code == 403
+    assert client.put(
+        f"{MF}/encounter-templates/{template.id}/slots/{slot.id}", json={"default_count": 9},
+    ).status_code == 403
+    assert client.delete(f"{MF}/encounter-templates/{template.id}").status_code == 403
 
 
 # ── Name suggestions ─────────────────────────────────────────────────────────
