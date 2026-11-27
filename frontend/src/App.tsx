@@ -22,6 +22,7 @@ import { MonsterLibraryListPage } from './pages/MonsterLibraryListPage'
 import { MonsterDetailPage } from './pages/MonsterDetailPage'
 import { MonsterEditorPage } from './pages/MonsterEditorPage'
 import { PlannedCombatPage } from './pages/PlannedCombatPage'
+import { PlannedCombatSummaryPage } from './pages/PlannedCombatSummaryPage'
 import { PlannedCombatListPage } from './pages/PlannedCombatListPage'
 import { EncounterTemplatesPage } from './pages/EncounterTemplatesPage'
 import { LocationsPage } from './pages/LocationsPage'
@@ -56,6 +57,7 @@ function RequireGameMaster({ children }: { children: React.ReactNode }) {
 function AppLayout() {
   const location = useLocation()
   const hideNav = location.pathname === '/login' || location.pathname === '/invite'
+    || /^\/planned-combats\/[^/]+\/summary$/.test(location.pathname)
 
   return (
     <>
@@ -224,6 +226,14 @@ function AppLayout() {
                   <PlannedCombatPage />
                 </RequireGameMaster>
               </RequireCampaign>
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/planned-combats/:combatId/summary"
+          element={
+            <RequireAuth>
+              <PlannedCombatSummaryPage />
             </RequireAuth>
           }
         />

@@ -1,5 +1,6 @@
 import type { TallyResult } from '../../lib/combatBudget'
 import type { SavedEncounter } from '../../types/plannedCombat'
+import { GlossaryTerm } from '../GlossaryTerm'
 import './PlannedCombat.css'
 
 const SEGMENT_COLORS = [
@@ -17,7 +18,7 @@ export function AllocationBar({
   const allocatedHp = tally.adjusted.allocated_hp
 
   if (hpBudget <= 0) {
-    return <p className="pcb-hint">Set an HP budget above to see the allocation bar.</p>
+    return <p className="pcb-hint">Set an HP budget above to see the <GlossaryTerm term="allocation">allocation</GlossaryTerm> bar.</p>
   }
 
   const segments = encounter.encounter_monsters.map((entry, i) => {
@@ -34,6 +35,9 @@ export function AllocationBar({
 
   return (
     <div className="pcb-allocation-bar-wrap">
+      <div className="pcb-allocation-heading">
+        <GlossaryTerm term="allocation">Allocation</GlossaryTerm>
+      </div>
       <div className="pcb-allocation-bar">
         {segments.map((s) => (
           <div

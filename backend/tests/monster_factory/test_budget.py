@@ -59,6 +59,12 @@ def _run_vector(vector):
         updated, residual = distribute_remainder(entries, args["hp_budget"], args["mode"])
         return {"entries": [e.model_dump() for e in updated], "residual": residual}
 
+    if fn == "expected_values_with_hit_chance":
+        result = expected_values_with_hit_chance(
+            args["monster_damage_per_round"], args["monster_hit_chance"], args["party_total_hp"],
+        )
+        return result.model_dump()
+
     raise ValueError(f"Unknown vector function: {fn}")
 
 

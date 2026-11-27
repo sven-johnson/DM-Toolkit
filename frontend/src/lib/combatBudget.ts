@@ -256,6 +256,28 @@ export function computeTally(
   return { raw, adjusted }
 }
 
+// ── Hit-chance-adjusted expected values (Task 7.1) ────────────────────────────
+// Pure arithmetic over an already-computed hit chance -- the hit chance
+// formula itself is rule-system-specific and intentionally NOT ported here
+// (see the module doc comment); callers get it from the API.
+
+export interface ExpectedValues {
+  expected_damage_per_round: number
+  expected_rounds_to_tpk: number | null
+}
+
+export function expectedValuesWithHitChance(
+  monsterDamagePerRound: number,
+  monsterHitChance: number,
+  partyTotalHp: number,
+): ExpectedValues {
+  const expectedDamagePerRound = monsterDamagePerRound * monsterHitChance
+  return {
+    expected_damage_per_round: expectedDamagePerRound,
+    expected_rounds_to_tpk: safeDiv(partyTotalHp, expectedDamagePerRound),
+  }
+}
+
 // ── Allocation helpers ────────────────────────────────────────────────────────
 
 export function shareToHpEach(sharePct: number, count: number, hpBudget: number): number {

@@ -10,6 +10,7 @@ import {
 import { useNameSuggestions } from '../hooks/usePlannedCombat'
 import { MonsterDamageSourcesPanel } from '../components/MonsterFactory/MonsterDamageSourcesPanel'
 import { MonsterTurnEditor } from '../components/MonsterFactory/MonsterTurnEditor'
+import { GlossaryTerm } from '../components/GlossaryTerm'
 import type { MonsterActionText } from '../types/monsterLibrary'
 import './MonsterEditorPage.css'
 
@@ -371,11 +372,15 @@ export function MonsterEditorPage() {
       {isEditing && monsterId !== undefined ? (
         <div style={{ maxWidth: 760, display: 'flex', flexDirection: 'column', gap: '1.5rem' }}>
           <div>
-            <h2 className="me-section-title">Damage Sources</h2>
+            <h2 className="me-section-title">
+              <GlossaryTerm term="damage_source">Damage Sources</GlossaryTerm>
+            </h2>
             <MonsterDamageSourcesPanel monsterId={monsterId} />
           </div>
           <div>
-            <h2 className="me-section-title">Standard Round</h2>
+            <h2 className="me-section-title">
+              <GlossaryTerm term="turn">Standard Round</GlossaryTerm>
+            </h2>
             <MonsterTurnEditor monsterId={monsterId} />
           </div>
         </div>

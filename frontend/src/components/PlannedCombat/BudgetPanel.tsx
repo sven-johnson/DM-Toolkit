@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { useProfilePresets } from '../../hooks/useMonsterFactory'
 import { useApplyPlannedCombatPreset, useUpdatePlannedCombat } from '../../hooks/usePlannedCombat'
 import { computeBudget } from '../../lib/combatBudget'
+import type { GlossaryTermKey } from '../../lib/glossary'
+import { GlossaryTerm } from '../GlossaryTerm'
 import type { CombatDifficultyPreset, SavedEncounter } from '../../types/plannedCombat'
 import './PlannedCombat.css'
 
@@ -12,10 +14,10 @@ type FieldKey =
   | 'target_player_hit_pct'
   | 'target_monster_hit_pct'
 
-const FIELDS: { key: FieldKey; label: string; step: number; min: number; max?: number }[] = [
-  { key: 'nova_rounds', label: 'Nova rounds', step: 0.5, min: 0.1 },
-  { key: 'sustained_rounds', label: 'Sustained rounds', step: 0.5, min: 0.1 },
-  { key: 'tpk_rounds', label: 'TPK rounds', step: 0.5, min: 0.1 },
+const FIELDS: { key: FieldKey; label: string; step: number; min: number; max?: number; glossaryTerm?: GlossaryTermKey }[] = [
+  { key: 'nova_rounds', label: 'Nova rounds', step: 0.5, min: 0.1, glossaryTerm: 'nova_round' },
+  { key: 'sustained_rounds', label: 'Sustained rounds', step: 0.5, min: 0.1, glossaryTerm: 'sustained_round' },
+  { key: 'tpk_rounds', label: 'TPK rounds', step: 0.5, min: 0.1, glossaryTerm: 'tpk_rounds' },
   { key: 'target_player_hit_pct', label: 'Target player hit %', step: 1, min: 5, max: 95 },
   { key: 'target_monster_hit_pct', label: 'Target monster hit %', step: 1, min: 5, max: 95 },
 ]
@@ -90,7 +92,9 @@ export function BudgetPanel({ encounter, gmProfileId }: { encounter: SavedEncoun
       <h2>Budget</h2>
 
       <div className="pcb-preset-row">
-        <label htmlFor="pcb-preset">Preset</label>
+        <label htmlFor="pcb-preset">
+          <GlossaryTerm term="preset">Preset</GlossaryTerm>
+        </label>
         <select
           id="pcb-preset"
           className="input"
@@ -112,7 +116,7 @@ export function BudgetPanel({ encounter, gmProfileId }: { encounter: SavedEncoun
           return (
             <div className="pcb-field" key={f.key}>
               <label htmlFor={`pcb-budget-${f.key}`}>
-                {f.label}
+                {f.glossaryTerm ? <GlossaryTerm term={f.glossaryTerm}>{f.label}</GlossaryTerm> : f.label}
                 {edited && <span className="pcb-edited-badge"> (edited)</span>}
               </label>
               <input
@@ -132,12 +136,12 @@ export function BudgetPanel({ encounter, gmProfileId }: { encounter: SavedEncoun
 
       <div className="pcb-derived">
         <div>
-          <span className="pcb-derived-label">HP budget</span>
+          <span className="pcb-derived-label"><GlossaryTerm term="hp_budget">HP budget</GlossaryTerm></span>
           <span className="pcb-derived-value">{budget.adjusted.hp_budget.toFixed(1)}</span>
           <span className="pcb-formula">nova rounds × party nova + sustained rounds × party sustained</span>
         </div>
         <div>
-          <span className="pcb-derived-label">Damage budget / round</span>
+          <span className="pcb-derived-label"><GlossaryTerm term="damage_budget">Damage budget / round</GlossaryTerm></span>
           <span className="pcb-derived-value">{budget.adjusted.damage_budget_per_round.toFixed(1)}</span>
           <span className="pcb-formula">party total HP ÷ TPK rounds</span>
         </div>

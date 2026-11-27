@@ -2063,7 +2063,7 @@ These tasks make the tool explain itself, so it works as demonstration material.
 
 ### Task 7.1 - Explainer Panel, Glossary Tooltips, and Clean Summary View
 
-**Status:** [ ] Not started
+**Status:** [x] Complete
 
 **Depends on:** Task 4.7 complete
 
@@ -2100,11 +2100,67 @@ themes, built for screenshots and screen recording. Shows the party strip, the f
 ```
 
 **Completion Criteria:**
-- [ ] Show the math panel renders live, formatted steps with real numbers
-- [ ] Hit-chance-adjusted informational line present and labeled
-- [ ] Glossary tooltips on all listed terms
-- [ ] Clean summary view works in light and dark themes
-- [ ] No TypeScript errors
+- [x] Show the math panel renders live, formatted steps with real numbers
+- [x] Hit-chance-adjusted informational line present and labeled
+- [x] Glossary tooltips on all listed terms
+- [x] Clean summary view works in light and dark themes
+- [x] No TypeScript errors
+
+**Implementation Notes:**
+- Found that `calculators/budget.py`'s `expected_values_with_hit_chance` -- exactly the
+  "monster damage × hit chance, and the matching TPK clock" function this task's hit-chance line
+  needed -- already existed from the Task 2.2 budget calculator, tested directly but never ported to
+  the TypeScript mirror or wired into any UI. It's plain arithmetic over an already-computed hit
+  chance (not the d20 formula itself, which stays rule-system-specific and API-only per the module's
+  existing comment), so ported it to `combatBudget.ts` as `expectedValuesWithHitChance` with 2 new
+  shared vectors, rather than reinventing it.
+- `ShowMathPanel.tsx` computes a damage-weighted average monster attack bonus across all entries
+  (weighted by each entry's share of total monster damage) to get one representative "monster hit
+  chance" against `party_avg_ac` for combats with several different monsters, then calls the rule
+  system's existing hit-chance endpoint (Task 4.7) and the ported `expectedValuesWithHitChance` for
+  the "if the numbers all hit versus expected with hit chance" line. Defaults
+  open/closed from the GM profile's existing `warnings.show_math` setting (previously unused in any
+  UI), but is always a per-viewer toggle from there, never forced.
+- New `GlossaryTerm.tsx` wraps a term with a hover/focus tooltip using the Glossary's own wording
+  (a new `lib/glossary.ts`, copied from `docs/COMBAT_PLANNER_REWORK.md`'s own Glossary table so the
+  two can't drift silently). Keyboard-focusable (not a bare `title` attribute, which never shows on
+  focus) to satisfy the task's accessible-focus-states requirement. Applied to each term's actual
+  existing UI location rather than inventing a new one: nova/sustained/TPK rounds, HP budget, damage
+  budget, and preset in `BudgetPanel.tsx`; allocation in `AllocationBar.tsx` (which had no visible
+  "Allocation" label at all before this -- added one as a heading); damage source and turn (as
+  "Standard Round", the monster editor's own name for a monster's turn) in `MonsterEditorPage.tsx`.
+- Found and fixed a real test-breaking side effect live: the tooltip's small "ⓘ" indicator was
+  originally a literal text node, which silently broke `getByLabelText`'s exact-string matching on
+  every label it wrapped (3 existing `BudgetPanel.test.tsx` tests, 1 existing
+  `MonsterEditorPage.test.tsx` test) since the label's `textContent` picked up the extra character.
+  Fixed by rendering the indicator as a CSS `::after` pseudo-element instead, which doesn't appear in
+  DOM text content at all -- the cleaner fix, not a workaround, since a decorative icon shouldn't be
+  real text either way. Updated the one assertion that had genuinely relied on an incidental DOM
+  structure detail (textContent concatenation across a label's children) rather than the owning
+  component's own behavior.
+- Clean summary view at `/planned-combats/{id}/summary` (`?clean=1` additionally hides the page's
+  own combat-name heading, for literally nothing but the requested content blocks). Reused
+  `TallyStrip` and `AllocationBar` as-is since both were already fully read-only with no mutation
+  hooks; `PartyStrip` and `EntriesTable` were not (manual-party inputs, a "Refresh party" button,
+  and the full entry-editing form respectively), so this task added read-only restatements
+  (`SummaryPartyStrip`, `SummaryEntriesTable`) scoped to this one page rather than adding a read-only
+  mode to the editing components. Added to `hideNav`'s existing pattern (already used for
+  `/login`/`/invite`) rather than a new mechanism, and guarded with `RequireAuth` only -- no
+  `RequireCampaign`/`RequireGameMaster` -- since the combat id in the URL is the page's only real
+  scoping, consistent with it being a standalone, shareable view.
+- New tests: `GlossaryTerm.test.tsx` (tooltip shows on focus/hover, hides on blur/leave, doesn't leak
+  into the wrapped text's content); `ShowMathPanel.test.tsx` (collapsed/expanded default from
+  `show_math`, all four formula lines with real substituted numbers computed independently by the
+  test, the hit-chance line's label and value); `PlannedCombatSummaryPage.test.tsx` (title shown/hidden
+  by `clean`, party/meters/allocation/entries all present, zero inputs and no "Refresh party" button
+  anywhere on the page, not-found handling). 2 new shared vectors for `expected_values_with_hit_chance`
+  across both suites. Backend suite 570 passed (568 + 2 new); frontend suite 248 passed (237 + 11 new
+  -- updating the one necessary pre-existing assertion along the way); `npx tsc --noEmit` clean.
+- Verified live against the e2e Playwright/MySQL stack: expanded Show the math on a real combat and
+  confirmed all four formula lines plus the hit-chance line render with live numbers; focused the
+  "Preset" glossary term and confirmed its tooltip appears with the Glossary's own wording; opened
+  the clean summary view in both light mode (with title) and dark mode with `clean=1` (no title),
+  screenshotting both -- correct contrast and layout in both themes, no interactive controls present.
 
 ---
 

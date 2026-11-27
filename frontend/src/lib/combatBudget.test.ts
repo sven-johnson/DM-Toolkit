@@ -4,6 +4,7 @@ import {
   computeBudget,
   computeTally,
   distributeRemainder,
+  expectedValuesWithHitChance,
   type AllocationEntry,
   type BudgetSettings,
   type ModelAdjustments,
@@ -12,7 +13,7 @@ import {
 
 interface Vector {
   name: string
-  function: 'compute_budget' | 'compute_tally' | 'distribute_remainder'
+  function: 'compute_budget' | 'compute_tally' | 'distribute_remainder' | 'expected_values_with_hit_chance'
   args: Record<string, unknown>
   expected: unknown
 }
@@ -64,6 +65,14 @@ function runVector(vector: Vector): unknown {
     const hpBudget = args.hp_budget as number
     const mode = args.mode as 'proportional' | 'equal'
     return distributeRemainder(entries, hpBudget, mode)
+  }
+
+  if (vector.function === 'expected_values_with_hit_chance') {
+    return expectedValuesWithHitChance(
+      args.monster_damage_per_round as number,
+      args.monster_hit_chance as number,
+      args.party_total_hp as number,
+    )
   }
 
   throw new Error(`Unknown vector function: ${vector.function}`)

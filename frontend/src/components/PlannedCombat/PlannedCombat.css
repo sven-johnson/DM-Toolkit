@@ -201,6 +201,13 @@
 
 .pcb-allocation-bar-wrap { margin-bottom: 1rem; }
 
+.pcb-allocation-heading {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 0.3rem;
+}
+
 .pcb-allocation-bar {
   display: flex;
   width: 100%;
@@ -590,6 +597,39 @@
   font-size: 0.8rem;
   color: var(--text-muted);
   white-space: nowrap;
+}
+
+/* ── Show the math panel (Task 7.1) ─────────────────────────────────────────── */
+
+.pcb-show-math-panel {
+  margin-top: 0.75rem;
+}
+
+.pcb-show-math-toggle {
+  font-size: 0.82rem;
+}
+
+.pcb-show-math-body {
+  margin-top: 0.5rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-input);
+}
+
+.pcb-show-math-step {
+  font-size: 0.82rem;
+  color: var(--text);
+  margin: 0.25rem 0;
+  font-family: var(--mono, monospace);
+}
+
+.pcb-show-math-hitchance {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  margin: 0.6rem 0 0;
+  padding-top: 0.5rem;
+  border-top: 1px dashed var(--border);
 }
 
 /* ── Threat Profile panel (Task 6.1, optional) ──────────────────────────────── */

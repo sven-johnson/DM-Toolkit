@@ -75,7 +75,7 @@ test('shows "(edited)" when a field differs from the selected preset', async () 
 
   fireEvent.change(screen.getByLabelText('Nova rounds'), { target: { value: '3' } })
   await waitFor(() => {
-    expect(screen.getByText('Nova rounds').textContent).toContain('(edited)')
+    expect(screen.getByText('(edited)', { exact: false })).toBeInTheDocument()
   })
 })
 

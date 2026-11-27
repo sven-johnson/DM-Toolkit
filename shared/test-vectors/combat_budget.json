@@ -937,6 +937,32 @@
         ],
         "residual": -2.0
       }
+    },
+    {
+      "name": "expected_values_with_hit_chance_basic",
+      "function": "expected_values_with_hit_chance",
+      "args": {
+        "monster_damage_per_round": 54.0,
+        "monster_hit_chance": 0.65,
+        "party_total_hp": 163
+      },
+      "expected": {
+        "expected_damage_per_round": 35.1,
+        "expected_rounds_to_tpk": 4.643874643874644
+      }
+    },
+    {
+      "name": "expected_values_with_hit_chance_zero_damage_returns_none_clock",
+      "function": "expected_values_with_hit_chance",
+      "args": {
+        "monster_damage_per_round": 0.0,
+        "monster_hit_chance": 0.65,
+        "party_total_hp": 163
+      },
+      "expected": {
+        "expected_damage_per_round": 0.0,
+        "expected_rounds_to_tpk": null
+      }
     }
   ]
 }

@@ -1,0 +1,29 @@
+/* Clean Summary View (Combat Planner rework Task 7.1) -- read-only, built
+   for screenshots and screen recording. Works in both themes purely through
+   the shared --bg/--text/--border tokens already used everywhere else. */
+
+.pcs-page {
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+  padding: 2rem;
+  max-width: 900px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.pcs-page--clean {
+  padding: 1.25rem;
+}
+
+.pcs-title {
+  font-family: var(--serif);
+  font-size: 1.6rem;
+  margin: 0;
+}
+
+.pcs-entries-table {
+  width: 100%;
+}
