@@ -41,6 +41,22 @@ export interface ResolvedMonster {
   damage_per_round: ResolvedField
 }
 
+// ── Kill-Order Curve (Task 6.1, optional) ─────────────────────────────────────
+
+export interface KillOrderRoundResult {
+  round: number
+  monsters_remaining: number
+  hp_remaining: number
+  monster_damage_this_round: number
+  cumulative_party_damage: number
+}
+
+export interface KillOrderResult {
+  highest_damage_per_hp: KillOrderRoundResult[]
+  lowest_hp: KillOrderRoundResult[]
+  highest_hp: KillOrderRoundResult[]
+}
+
 // ── Saved encounters (planned combats) ────────────────────────────────────────
 
 export interface SavedEncounterMonster {

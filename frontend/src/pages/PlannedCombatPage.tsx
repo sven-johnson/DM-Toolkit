@@ -10,6 +10,7 @@ import { EntriesSection } from '../components/PlannedCombat/EntriesSection'
 import { WarningsPanel } from '../components/PlannedCombat/WarningsPanel'
 import { QuickstartWizard } from '../components/PlannedCombat/QuickstartWizard'
 import { VttExportButton } from '../components/PlannedCombat/VttExportButton'
+import { ThreatProfilePanel } from '../components/PlannedCombat/ThreatProfilePanel'
 import './PlannedCombatPage.css'
 
 export function PlannedCombatPage() {
@@ -113,6 +114,8 @@ export function PlannedCombatPage() {
       <BudgetPanel encounter={encounter} gmProfileId={encounter.gm_profile_id ?? defaultProfile?.id ?? null} />
 
       <EntriesSection encounter={encounter} />
+
+      <ThreatProfilePanel encounter={encounter} />
     </div>
   )
 }

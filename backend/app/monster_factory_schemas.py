@@ -7,6 +7,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from .monster_factory.calculators.budget import TallyResult
+from .monster_factory.calculators.kill_order import KillOrderRoundResult
 from .monster_factory.calculators.resolve_monster import ResolvedMonster
 from .monster_factory.services.character_combat_service import CharacterTurnSummary
 from .schemas import DamageSourceRead
@@ -401,6 +402,15 @@ class PagedEncountersOut(BaseModel):
     total: int
     page: int
     per_page: int
+
+
+class KillOrderOut(BaseModel):
+    """All three target-priority strategies' round-by-round curves for one
+    encounter (Combat Planner rework Task 6.1, optional)."""
+
+    highest_damage_per_hp: list[KillOrderRoundResult]
+    lowest_hp: list[KillOrderRoundResult]
+    highest_hp: list[KillOrderRoundResult]
 
 
 class PagedTemplatesOut(BaseModel):

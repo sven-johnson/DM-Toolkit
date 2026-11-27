@@ -12,6 +12,7 @@ import type {
   EncounterListFilters,
   EncounterUpdateInput,
   EntryWriteResult,
+  KillOrderResult,
   NameSuggestion,
   NameSuggestionCreate,
   NameSuggestionKind,
@@ -229,6 +230,19 @@ export function useReorderEncounterEntries(encounterId: string) {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: _encounterKey(encounterId) })
     },
+  })
+}
+
+/** All three target-priority strategies' round-by-round curves for one
+ * encounter (Combat Planner rework Task 6.1, optional). */
+export function useKillOrder(encounterId: string, enabled: boolean = true) {
+  return useQuery<KillOrderResult>({
+    queryKey: [..._encounterKey(encounterId), 'kill-order'],
+    queryFn: async () => {
+      const { data } = await apiClient.get<KillOrderResult>(`${BASE}/${encounterId}/kill-order`)
+      return data
+    },
+    enabled,
   })
 }
 

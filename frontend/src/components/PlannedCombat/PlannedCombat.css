@@ -591,3 +591,108 @@
   color: var(--text-muted);
   white-space: nowrap;
 }
+
+/* ── Threat Profile panel (Task 6.1, optional) ──────────────────────────────── */
+
+.pcb-threat-panel {
+  /* dataviz skill's validated 3-slot categorical theme (blue/orange/aqua) --
+     passes all-pairs CVD separation in both modes, in this fixed order. */
+  --tp-series-1: #2a78d6;
+  --tp-series-2: #eb6834;
+  --tp-series-3: #1baf7a;
+  margin-top: 1rem;
+}
+
+[data-theme="dark"] .pcb-threat-panel {
+  --tp-series-1: #3987e5;
+  --tp-series-2: #d95926;
+  --tp-series-3: #199e70;
+}
+
+.pcb-threat-caption {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  margin: 0.25rem 0 0.75rem;
+}
+
+.pcb-threat-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+  margin-bottom: 1rem;
+}
+
+.pcb-threat-table-caption {
+  text-align: left;
+  font-weight: 600;
+  color: var(--text-heading);
+  padding-bottom: 0.4rem;
+}
+
+.pcb-threat-table th,
+.pcb-threat-table td {
+  text-align: left;
+  padding: 0.3rem 0.6rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.pcb-threat-table th { color: var(--text-muted); font-weight: 500; }
+
+.pcb-threat-chart-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.pcb-threat-chart {
+  width: 100%;
+  max-width: 640px;
+  height: auto;
+}
+
+.pcb-threat-gridline {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.pcb-threat-axis-label {
+  fill: var(--text-muted);
+  font-size: 10px;
+}
+
+.pcb-threat-series-label {
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.pcb-threat-legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.8rem;
+  color: var(--text);
+}
+
+.pcb-threat-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.pcb-threat-legend-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.pcb-threat-approximation {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  font-style: italic;
+  margin-top: 0.75rem;
+}

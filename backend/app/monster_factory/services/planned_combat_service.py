@@ -42,6 +42,7 @@ from ..calculators.budget import (
     distribute_remainder as _distribute_remainder_pure,
 )
 from ..calculators.encounter_orchestrator import _load_flavors, _load_profile
+from ..calculators.kill_order import KillOrderRoundResult, KillOrderStrategy, simulate_kill_order
 from ..calculators.monster_stats import GmSettingsInput
 from ..calculators.party_profile import proficiency_bonus_for_level
 from ..calculators.quickstart import (
@@ -158,6 +159,27 @@ def compute_encounter_budget(encounter: SavedEncounter, db: DBSession) -> Budget
         _budget_settings_from_encounter(encounter, db),
         _model_adjustments_from_encounter(encounter),
     )
+
+
+# ── Kill-Order Curve (Combat Planner rework Task 6.1, optional) ──────────────
+
+_KILL_ORDER_STRATEGIES: tuple[KillOrderStrategy, ...] = ("highest_damage_per_hp", "lowest_hp", "highest_hp")
+
+
+def compute_encounter_kill_order(
+    encounter: SavedEncounter, db: DBSession,
+) -> dict[KillOrderStrategy, list[KillOrderRoundResult]]:
+    """All three strategies' round-by-round curves for one encounter, so the
+    UI can compare them without three round trips. Uses the same resolved
+    entries and party snapshot the budget tally already uses."""
+    resolved = resolve_encounter_entries(encounter, db)
+    entries = _allocation_entries(encounter, resolved)
+    party = _party_snapshot_from_encounter(encounter)
+    nova_rounds = float(encounter.nova_rounds)
+    return {
+        strategy: simulate_kill_order(entries, party.party_nova, party.party_sustained, nova_rounds, strategy)
+        for strategy in _KILL_ORDER_STRATEGIES
+    }
 
 
 # ── VTT export (Combat Planner rework Task 5.3) ───────────────────────────────

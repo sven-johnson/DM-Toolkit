@@ -1,0 +1,128 @@
+{
+  "vectors": [
+    {
+      "name": "lowest_hp_first",
+      "function": "simulate_kill_order",
+      "args": {
+        "entries": [
+          { "entry_id": "tough", "count": 1, "hp_each": 50, "damage_per_round_each": 20 },
+          { "entry_id": "glass_cannon", "count": 1, "hp_each": 10, "damage_per_round_each": 15 },
+          { "entry_id": "moderate", "count": 1, "hp_each": 30, "damage_per_round_each": 5 }
+        ],
+        "party_nova": 25,
+        "party_sustained": 15,
+        "nova_rounds": 1,
+        "strategy": "lowest_hp"
+      },
+      "expected": [
+        { "round": 1, "monsters_remaining": 2, "hp_remaining": 65.0, "monster_damage_this_round": 25.0, "cumulative_party_damage": 25.0 },
+        { "round": 2, "monsters_remaining": 1, "hp_remaining": 50.0, "monster_damage_this_round": 20.0, "cumulative_party_damage": 45.0 },
+        { "round": 3, "monsters_remaining": 1, "hp_remaining": 35.0, "monster_damage_this_round": 20.0, "cumulative_party_damage": 65.0 },
+        { "round": 4, "monsters_remaining": 1, "hp_remaining": 20.0, "monster_damage_this_round": 20.0, "cumulative_party_damage": 85.0 },
+        { "round": 5, "monsters_remaining": 1, "hp_remaining": 5.0, "monster_damage_this_round": 20.0, "cumulative_party_damage": 105.0 },
+        { "round": 6, "monsters_remaining": 0, "hp_remaining": 0.0, "monster_damage_this_round": 0.0, "cumulative_party_damage": 105.0 }
+      ]
+    },
+    {
+      "name": "highest_hp_first",
+      "function": "simulate_kill_order",
+      "args": {
+        "entries": [
+          { "entry_id": "tough", "count": 1, "hp_each": 50, "damage_per_round_each": 20 },
+          { "entry_id": "glass_cannon", "count": 1, "hp_each": 10, "damage_per_round_each": 15 },
+          { "entry_id": "moderate", "count": 1, "hp_each": 30, "damage_per_round_each": 5 }
+        ],
+        "party_nova": 25,
+        "party_sustained": 15,
+        "nova_rounds": 1,
+        "strategy": "highest_hp"
+      },
+      "expected": [
+        { "round": 1, "monsters_remaining": 3, "hp_remaining": 65.0, "monster_damage_this_round": 40.0, "cumulative_party_damage": 40.0 },
+        { "round": 2, "monsters_remaining": 3, "hp_remaining": 50.0, "monster_damage_this_round": 40.0, "cumulative_party_damage": 80.0 },
+        { "round": 3, "monsters_remaining": 2, "hp_remaining": 35.0, "monster_damage_this_round": 20.0, "cumulative_party_damage": 100.0 },
+        { "round": 4, "monsters_remaining": 2, "hp_remaining": 20.0, "monster_damage_this_round": 20.0, "cumulative_party_damage": 120.0 },
+        { "round": 5, "monsters_remaining": 1, "hp_remaining": 5.0, "monster_damage_this_round": 15.0, "cumulative_party_damage": 135.0 },
+        { "round": 6, "monsters_remaining": 0, "hp_remaining": 0.0, "monster_damage_this_round": 0.0, "cumulative_party_damage": 135.0 }
+      ]
+    },
+    {
+      "name": "highest_damage_per_hp_first_minimizes_party_damage",
+      "function": "simulate_kill_order",
+      "args": {
+        "entries": [
+          { "entry_id": "tough", "count": 1, "hp_each": 50, "damage_per_round_each": 20 },
+          { "entry_id": "glass_cannon", "count": 1, "hp_each": 10, "damage_per_round_each": 15 },
+          { "entry_id": "moderate", "count": 1, "hp_each": 30, "damage_per_round_each": 5 }
+        ],
+        "party_nova": 25,
+        "party_sustained": 15,
+        "nova_rounds": 1,
+        "strategy": "highest_damage_per_hp"
+      },
+      "expected": [
+        { "round": 1, "monsters_remaining": 2, "hp_remaining": 65.0, "monster_damage_this_round": 25.0, "cumulative_party_damage": 25.0 },
+        { "round": 2, "monsters_remaining": 2, "hp_remaining": 50.0, "monster_damage_this_round": 25.0, "cumulative_party_damage": 50.0 },
+        { "round": 3, "monsters_remaining": 2, "hp_remaining": 35.0, "monster_damage_this_round": 25.0, "cumulative_party_damage": 75.0 },
+        { "round": 4, "monsters_remaining": 1, "hp_remaining": 20.0, "monster_damage_this_round": 5.0, "cumulative_party_damage": 80.0 },
+        { "round": 5, "monsters_remaining": 1, "hp_remaining": 5.0, "monster_damage_this_round": 5.0, "cumulative_party_damage": 85.0 },
+        { "round": 6, "monsters_remaining": 0, "hp_remaining": 0.0, "monster_damage_this_round": 0.0, "cumulative_party_damage": 85.0 }
+      ]
+    },
+    {
+      "name": "single_target_survives_one_round",
+      "function": "simulate_kill_order",
+      "args": {
+        "entries": [
+          { "entry_id": "lone", "count": 1, "hp_each": 30, "damage_per_round_each": 5 }
+        ],
+        "party_nova": 25,
+        "party_sustained": 10,
+        "nova_rounds": 1,
+        "strategy": "lowest_hp"
+      },
+      "expected": [
+        { "round": 1, "monsters_remaining": 1, "hp_remaining": 5.0, "monster_damage_this_round": 5.0, "cumulative_party_damage": 5.0 },
+        { "round": 2, "monsters_remaining": 0, "hp_remaining": 0.0, "monster_damage_this_round": 0.0, "cumulative_party_damage": 5.0 }
+      ]
+    },
+    {
+      "name": "excess_damage_carries_to_next_target_same_round",
+      "function": "simulate_kill_order",
+      "args": {
+        "entries": [
+          { "entry_id": "weak", "count": 1, "hp_each": 5, "damage_per_round_each": 3 },
+          { "entry_id": "strong", "count": 1, "hp_each": 40, "damage_per_round_each": 8 }
+        ],
+        "party_nova": 30,
+        "party_sustained": 12,
+        "nova_rounds": 2,
+        "strategy": "lowest_hp"
+      },
+      "expected": [
+        { "round": 1, "monsters_remaining": 1, "hp_remaining": 15.0, "monster_damage_this_round": 8.0, "cumulative_party_damage": 8.0 },
+        { "round": 2, "monsters_remaining": 0, "hp_remaining": 0.0, "monster_damage_this_round": 0.0, "cumulative_party_damage": 8.0 }
+      ]
+    },
+    {
+      "name": "count_expands_into_independent_targets",
+      "function": "simulate_kill_order",
+      "args": {
+        "entries": [
+          { "entry_id": "pack", "count": 2, "hp_each": 10, "damage_per_round_each": 5 },
+          { "entry_id": "boss", "count": 1, "hp_each": 30, "damage_per_round_each": 10 }
+        ],
+        "party_nova": 20,
+        "party_sustained": 10,
+        "nova_rounds": 1,
+        "strategy": "lowest_hp"
+      },
+      "expected": [
+        { "round": 1, "monsters_remaining": 1, "hp_remaining": 30.0, "monster_damage_this_round": 10.0, "cumulative_party_damage": 10.0 },
+        { "round": 2, "monsters_remaining": 1, "hp_remaining": 20.0, "monster_damage_this_round": 10.0, "cumulative_party_damage": 20.0 },
+        { "round": 3, "monsters_remaining": 1, "hp_remaining": 10.0, "monster_damage_this_round": 10.0, "cumulative_party_damage": 30.0 },
+        { "round": 4, "monsters_remaining": 0, "hp_remaining": 0.0, "monster_damage_this_round": 0.0, "cumulative_party_damage": 30.0 }
+      ]
+    }
+  ]
+}

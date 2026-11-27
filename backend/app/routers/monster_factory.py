@@ -47,6 +47,7 @@ from ..monster_factory_schemas import (
     CombatDifficultyPresetOut,
     CombatRoleArchetypeOut,
     CombatStatBlockOut,
+    KillOrderOut,
     CreatureArchetypeOut,
     EncounterTemplateOut,
     EncounterTemplateSlotOut,
@@ -88,6 +89,7 @@ from ..monster_factory.services.planned_combat_service import (
     apply_preset as _apply_preset_values,
     build_quickstart_draft_for_request,
     build_vtt_export,
+    compute_encounter_kill_order,
     compute_encounter_tally,
     distribute_remainder as _distribute_remainder,
     duplicate_encounter as _duplicate_encounter,
@@ -1287,6 +1289,17 @@ def export_vtt(
         media_type="application/zip",
         headers={"Content-Disposition": f'attachment; filename="{safe_name}.vtt.zip"'},
     )
+
+
+@router.get("/encounters/{encounter_id}/kill-order", response_model=KillOrderOut)
+def get_kill_order(encounter_id: str, db: Session = Depends(get_db)):
+    """All three target-priority strategies' round-by-round curves for one
+    encounter (Combat Planner rework Task 6.1, optional) -- an approximation:
+    all hits, average damage, no healing, no overkill waste."""
+    encounter, error = _get_encounter_or_404(encounter_id, db)
+    if error:
+        return error
+    return compute_encounter_kill_order(encounter, db)
 
 
 # ── Quickstart (Combat Planner rework Task 3.3) ───────────────────────────────
