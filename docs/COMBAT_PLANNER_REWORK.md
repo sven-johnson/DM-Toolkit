@@ -2166,7 +2166,7 @@ themes, built for screenshots and screen recording. Shows the party strip, the f
 
 ### Task 7.2 - Demo Campaign Seed
 
-**Status:** [ ] Not started
+**Status:** [x] Complete
 
 **Depends on:** Task 7.1 complete
 
@@ -2194,10 +2194,67 @@ No publisher terms, class names, spell names, or stat blocks anywhere in the see
 ```
 
 **Completion Criteria:**
-- [ ] Seed script runs and is idempotent
-- [ ] Demo party, monsters, and planned combat appear and compute sensible tallies
-- [ ] No publisher terms in any seeded text
-- [ ] Removal flag works
+- [x] Seed script runs and is idempotent
+- [x] Demo party, monsters, and planned combat appear and compute sensible tallies
+- [x] No publisher terms in any seeded text
+- [x] Removal flag works
+
+**Implementation Notes:**
+- `backend/app/seeds/demo_campaign.py`, matching the existing `app/seeds/combat_turns_example.py`
+  convention exactly (same `.env`-loading helper, same per-item OK/SKIP logging style, same
+  `python -m app.seeds.X` invocation). Idempotency is keyed on the Campaign's existence: if "Demo
+  Campaign" is already there, the whole seed is skipped (logged, not partially re-created) --
+  simpler and safer than per-record idempotency for a seed that owns one fully self-contained tree
+  of data, and it's what actually running it twice needs to do.
+- Reused existing service/router internals instead of re-deriving their logic: `refresh_party()`
+  and `apply_preset()` (both already pure/encounter-mutating functions in
+  `planned_combat_service.py`) compute the planned combat's real party snapshot and Lethal-preset
+  budget fields from the just-created characters, exactly as the live app does when a DM clicks
+  "Refresh party" or picks a preset. `_do_create_profile()` and the router's own `_PRESETS["Balanced"]`
+  dict (imported directly from `app/routers/monster_factory.py`) create the GM profile, which is
+  also how its four `CombatDifficultyPreset` rows (including the "Lethal" one this task's combat
+  uses) get seeded, with zero duplicated logic.
+- The 11 seeded `combat_role_archetypes` (migration 0011) already name an almost literal match for
+  this task's "a brute, a pack hunter, a boss": Bruiser, Minion ("fodder creature fighting in packs
+  to overwhelm through numbers" -- exactly a pack hunter), and Boss. Used those roles by name rather
+  than inventing new ones.
+- `Character.ac`/`Character.max_hp` turned out to be plain columns (not a derived/`CharacterStat`
+  value as the rule-system abstraction might have suggested) -- confirmed by tracing
+  `character_combat_service.py`'s `armor_class=character.ac` before writing the seed, rather than
+  assuming a more complex stat-resolution path was needed.
+- Five named damage sources across four characters, distributed by role: Vanguard gets Sword Strike
+  alone (steady melee); Striker gets Sword Strike + Offhand Strike + Precision Bonus (a nova-only
+  burst line, since a "precision" bonus wouldn't apply on every single attack); Support gets a
+  single modest Sword Strike (matching its low damage_profile role); Caster gets Bolt (an at-will
+  line used in both turns) + Burst (nova-only, a limited-resource stand-in). Three generic monster
+  attack names (Claw, Bite, Slam) -- no class, spell, or creature names from any published game
+  appear anywhere in the seed.
+- Clean removal order matters and is FK-driven, not arbitrary: the planned combat first (cascades to
+  its own entries), then the GM profile, then the three library monsters (whose FK from the
+  now-deleted entries was the only thing restricting their deletion), then the campaign last
+  (cascades to its characters, and their damage sources/turns with it). `--remove` is also
+  idempotent, logging SKIP for anything already gone.
+- Testing approach: the seed functions call `get_db()` directly (matching
+  `combat_turns_example.py`'s own pattern, which has zero existing tests), so they bypass this
+  suite's dependency-override test database entirely and can't be meaningfully unit-tested without
+  restructuring that established convention. Verified live instead -- more rigorous than a unit test
+  would be here -- against the real e2e MySQL instance: ran it fresh (created everything, logged
+  each piece), ran it again (correctly skipped, logged why), queried the resulting combat's tally
+  directly through `compute_encounter_tally` (HP allocation "on target", damage "over" budget --
+  non-degenerate, sensible numbers for a Lethal preset), removed it cleanly, and ran `--remove` again
+  to confirm idempotent removal too. What *is* unit-tested (`test_demo_campaign_seed.py`, 6 tests,
+  no DB needed) is the seed data's own content: no publisher/class/spell terms anywhere in it
+  (checked against a sample forbidden-terms list), characters named by role not class, the three
+  monster roles and the pack hunter's count, every character having a primary nova and sustained
+  turn, and every turn's line items only referencing that character's own declared damage sources.
+  Backend suite 576 passed (570 + 6 new).
+- Verified live against the e2e Playwright/MySQL stack beyond the script itself: logged in as an
+  admin user, opened the seeded Demo Campaign, and confirmed all four characters appear on
+  Characters, all three monsters appear on Monsters, and the planned combat opens with a fully
+  populated, non-blank Entries table, Budget panel (Lethal preset, real HP/damage budget numbers),
+  Threat Profile panel, and even a live WarningsPanel one-shot-risk warning firing naturally from
+  the seeded numbers -- confirming the demo data isn't just present but genuinely exercises the rest
+  of this rework's features end-to-end, as a real demo would.
 
 ---
 
