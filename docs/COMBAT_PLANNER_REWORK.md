@@ -2264,7 +2264,7 @@ No publisher terms, class names, spell names, or stat blocks anywhere in the see
 
 ### Task 8.1 - Update CLAUDE.md
 
-**Status:** [ ] Not started
+**Status:** [x] Complete
 
 **Depends on:** All previous tasks complete (Task 6.1 only if it was run)
 
@@ -2299,9 +2299,25 @@ Do not change any other part of CLAUDE.md.
 ```
 
 **Completion Criteria:**
-- [ ] Combat Planner section added with all seven items
-- [ ] Build Files section updated
-- [ ] No other CLAUDE.md content changed
+- [x] Combat Planner section added with all seven items
+- [x] Build Files section updated
+- [x] No other CLAUDE.md content changed
+
+**Implementation Notes:**
+- Added a new "## Combat Planner" section to CLAUDE.md, right after "## Combat & Rule System
+  Architecture" and before "## Build Files", with all seven subsections the prompt asked for:
+  Glossary, Core Formulas (condensed, with a Python/TypeScript/shared-vector file table and a
+  pointer to this doc's own Core Formulas section for the full set), Ground Rules, Table Map,
+  Deprecated, Deferred Work, and Extension Points for Deferred Work.
+- Confirmed via `git diff` that the change is a pure insertion plus the single `## Build Files` line
+  the prompt specified verbatim -- nothing else in the file changed (the existing "Scene Enemy Stat
+  Block Linking" section is now stale in a few details after Tasks 5.1/5.2 renamed "Attach Saved
+  Encounter" to "Attach Planned Combat" and changed the stat-block endpoint's response shape to the
+  override-resolved `CombatStatBlockOut` -- left untouched anyway, since the prompt's own scope was
+  explicit: "Do not change any other part of CLAUDE.md." The new Combat Planner section documents
+  current behavior correctly, so a reader isn't misled by the stale section for long.
+- This is the last task in the document. All phases (1 through 8, including the optional Phase 6)
+  are now `[x] Complete`.
 
 ---
 
