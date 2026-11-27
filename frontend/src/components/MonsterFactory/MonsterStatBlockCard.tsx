@@ -1,12 +1,11 @@
-import type { GeneratedMonster } from '../../types/monsterFactory'
+import type { CombatStatBlock } from '../../types/monsterLibrary'
 import { useInlineEdit } from '../../hooks/useInlineEdit'
 import './EncounterOutput.css'
 
 interface Props {
-  monster: GeneratedMonster
-  showMathDetail: boolean
-  onMonsterRenamed?: (slotIndex: number, newName: string) => void
-  onAbilityRenamed?: (slotIndex: number, abilityIndex: number, isLegendary: boolean, newName: string) => void
+  statBlock: CombatStatBlock
+  onRenameMonster?: (newName: string) => void
+  onRenameDamageSource?: (sourceId: number, newName: string) => void
   onExport?: () => void
 }
 
@@ -81,15 +80,19 @@ const ABILITY_KEYS: AbilityKey[] = [
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
-export function MonsterStatBlockCard({ monster, showMathDetail, onMonsterRenamed, onAbilityRenamed, onExport }: Props) {
-  const { stats, abilities, is_boss, count, combat_role_name, creature_archetype_name, slot_index } = monster
-  const size = sizeLabel(stats.hp)
+export function MonsterStatBlockCard({ statBlock, onRenameMonster, onRenameDamageSource, onExport }: Props) {
+  const size = sizeLabel(statBlock.hp)
+  const hasResistSection = !!(
+    statBlock.damage_resistances?.length || statBlock.damage_immunities?.length || statBlock.condition_immunities?.length
+  )
+  const hasLegendary = !!statBlock.legendary_actions?.length
+  const hasLair = !!statBlock.lair_actions?.length
 
-  const hasResistSection = false  // not present on GeneratedMonster
-  const hasSpecialTraits  = abilities.special_traits.length > 0
-  const hasLegendary      = abilities.legendary_actions.length > 0
-  const hasLair           = abilities.lair_actions.length > 0
-  const hasMathDetail     = showMathDetail && Object.keys(stats.show_math_detail).length > 0
+  const actionLines = statBlock.derived_actions_text
+    ? statBlock.derived_actions_text.split('\n').filter(Boolean)
+    : []
+  const multiattackLine = actionLines.length > 0 && actionLines[0].startsWith('The ') ? actionLines[0] : null
+  const actionParagraphs = multiattackLine ? actionLines.slice(1) : actionLines
 
   return (
     <article className="msb-card">
@@ -97,13 +100,14 @@ export function MonsterStatBlockCard({ monster, showMathDetail, onMonsterRenamed
       <header className="msb-header">
         <div className="msb-name-row">
           <h3 className="msb-name">
-            <EditableText
-              value={creature_archetype_name}
-              onSave={onMonsterRenamed ? (v) => onMonsterRenamed(slot_index, v) : undefined}
-            />
+            <EditableText value={statBlock.name} onSave={onRenameMonster} />
           </h3>
-          {is_boss && <span className="msb-badge msb-badge--boss">BOSS</span>}
-          {count > 1 && <span className="msb-badge msb-badge--count">×{count}</span>}
+          {statBlock.is_boss && <span className="msb-badge msb-badge--boss">BOSS</span>}
+          {statBlock.overrides_applied && (
+            <span className="msb-badge msb-badge--tuned" title="One or more fields are overridden for this combat">
+              Tuned for this combat
+            </span>
+          )}
           {onExport && (
             <button type="button" className="msb-badge"
               style={{ background: 'none', border: '1px solid var(--border)', cursor: 'pointer',
@@ -113,13 +117,11 @@ export function MonsterStatBlockCard({ monster, showMathDetail, onMonsterRenamed
             </button>
           )}
         </div>
-        <div className="msb-subtitle">
-          {size} {creature_archetype_name}, {combat_role_name}
-        </div>
+        <div className="msb-subtitle">{size} creature</div>
         <div className="msb-chips">
-          <span className="msb-chip"><strong>HP</strong> {stats.hp}</span>
-          <span className="msb-chip"><strong>AC</strong> {stats.ac}</span>
-          <span className="msb-chip"><strong>Speed</strong> {stats.speed} ft.</span>
+          <span className="msb-chip"><strong>HP</strong> {statBlock.hp}</span>
+          <span className="msb-chip"><strong>AC</strong> {statBlock.ac}</span>
+          <span className="msb-chip"><strong>Speed</strong> {statBlock.speed} ft.</span>
         </div>
       </header>
 
@@ -127,7 +129,7 @@ export function MonsterStatBlockCard({ monster, showMathDetail, onMonsterRenamed
         {/* ── Section 2: Ability Scores ── */}
         <div className="msb-ability-grid" role="table" aria-label="Ability scores">
           {ABILITY_NAMES.map((name, i) => {
-            const score = stats[ABILITY_KEYS[i]]
+            const score = statBlock[ABILITY_KEYS[i]]
             return (
               <div key={name} className="msb-ability-cell" role="cell">
                 <span className="msb-ability-name">{name}</span>
@@ -142,89 +144,88 @@ export function MonsterStatBlockCard({ monster, showMathDetail, onMonsterRenamed
 
         {/* ── Section 3: Combat Stats ── */}
         <div className="msb-combat-stats">
-          <span className="msb-combat-stat"><strong>Attack Bonus</strong> +{stats.attack_bonus}</span>
-          <span className="msb-combat-stat"><strong>Save DC</strong> {stats.save_dc}</span>
-          <span className="msb-combat-stat"><strong>Speed</strong> {stats.speed} ft.</span>
+          <span className="msb-combat-stat"><strong>Attack Bonus</strong> +{statBlock.attack_bonus}</span>
+          <span className="msb-combat-stat"><strong>Save DC</strong> {statBlock.save_dc}</span>
+          <span className="msb-combat-stat"><strong>Speed</strong> {statBlock.speed} ft.</span>
+          <span className="msb-combat-stat">
+            <strong>Damage/Round</strong>{' '}
+            {statBlock.damage_per_round !== null ? statBlock.damage_per_round.toFixed(1) : 'No damage defined'}
+          </span>
         </div>
 
-        {/* ── Section 4: Resistances (hidden for generated monsters) ── */}
-        {hasResistSection && <hr className="msb-divider" />}
-
-        {/* ── Section 5: Special Traits ── */}
-        {hasSpecialTraits && (
+        {/* ── Section 4: Resistances ── */}
+        {hasResistSection && (
           <>
             <hr className="msb-divider" />
-            <div>
-              {abilities.special_traits.map((trait, i) => {
-                const dotIdx = trait.indexOf('.')
-                const traitName = dotIdx >= 0 ? trait.slice(0, dotIdx) : trait
-                const traitDesc = dotIdx >= 0 ? trait.slice(dotIdx + 1).trim() : ''
-                return (
-                  <p key={i} className="msb-trait-block">
-                    <strong>{traitName}.</strong>{traitDesc && ` ${traitDesc}`}
-                  </p>
-                )
-              })}
+            <div className="msb-resist-section">
+              {!!statBlock.damage_resistances?.length && (
+                <div className="msb-resist-row">
+                  <span className="msb-resist-label">Damage Resistances. </span>
+                  {statBlock.damage_resistances.join(', ')}
+                </div>
+              )}
+              {!!statBlock.damage_immunities?.length && (
+                <div className="msb-resist-row">
+                  <span className="msb-resist-label">Damage Immunities. </span>
+                  {statBlock.damage_immunities.join(', ')}
+                </div>
+              )}
+              {!!statBlock.condition_immunities?.length && (
+                <div className="msb-resist-row">
+                  <span className="msb-resist-label">Condition Immunities. </span>
+                  {statBlock.condition_immunities.join(', ')}
+                </div>
+              )}
             </div>
           </>
         )}
 
-        {/* ── Section 6: Actions ── */}
+        {/* ── Section 5: Actions (derived from damage sources + primary turn) ── */}
         <hr className="msb-divider" />
         <div>
           <div className="msb-section-heading">Actions</div>
-          {abilities.multiattack_description && (
-            <p className="msb-multiattack">{abilities.multiattack_description}</p>
-          )}
-          {abilities.standard_actions.length === 0 && (
-            <p className="msb-action-desc">No actions.</p>
-          )}
-          {abilities.standard_actions.map((action, i) => (
-            <div key={i} className="msb-action">
-              <div className="msb-action-header">
-                <span className="msb-action-name">
-                  <EditableText
-                    value={action.name}
-                    onSave={onAbilityRenamed
-                      ? (v) => onAbilityRenamed(slot_index, i, false, v)
-                      : undefined}
-                  />
-                  .
-                </span>
-                <span className="msb-action-meta">
-                  +{action.attack_bonus} to hit · {action.range} ·{' '}
-                  {action.damage_dice}+{action.damage_bonus} {action.damage_type}
-                </span>
+          {multiattackLine && <p className="msb-multiattack">{multiattackLine}</p>}
+          {actionParagraphs.length === 0 && <p className="msb-action-desc">No actions.</p>}
+          {actionParagraphs.map((line, i) => {
+            const source = statBlock.damage_sources[i]
+            const dotIdx = line.indexOf('.')
+            const lineName = dotIdx >= 0 ? line.slice(0, dotIdx) : line
+            const lineDesc = dotIdx >= 0 ? line.slice(dotIdx + 1).trim() : ''
+            return (
+              <div key={source?.id ?? i} className="msb-action">
+                <div className="msb-action-header">
+                  <span className="msb-action-name">
+                    <EditableText
+                      value={lineName}
+                      onSave={onRenameDamageSource && source
+                        ? (v) => onRenameDamageSource(source.id, v)
+                        : undefined}
+                    />
+                    .
+                  </span>
+                </div>
+                <p className="msb-action-desc">{lineDesc}</p>
               </div>
-              <p className="msb-action-desc">{action.description}</p>
-            </div>
-          ))}
+            )
+          })}
         </div>
 
-        {/* ── Section 7: Legendary Actions ── */}
+        {/* ── Section 6: Legendary Actions ── */}
         {hasLegendary && (
           <>
             <hr className="msb-divider" />
             <div>
               <div className="msb-section-heading">Legendary Actions</div>
               <p className="msb-legendary-intro">
-                The {creature_archetype_name} can take {stats.legendary_action_count} legendary
-                action{stats.legendary_action_count !== 1 ? 's' : ''}, choosing from the options
+                The {statBlock.name} can take {statBlock.legendary_action_count} legendary
+                action{statBlock.legendary_action_count !== 1 ? 's' : ''}, choosing from the options
                 below. Only one legendary action option can be used at a time, and only at the end
                 of another creature's turn.
               </p>
-              {abilities.legendary_actions.map((action, i) => (
+              {statBlock.legendary_actions!.map((action, i) => (
                 <div key={i} className="msb-action">
                   <div className="msb-action-header">
-                    <span className="msb-action-name">
-                      <EditableText
-                        value={action.name}
-                        onSave={onAbilityRenamed
-                          ? (v) => onAbilityRenamed(slot_index, i, true, v)
-                          : undefined}
-                      />
-                      {action.action_cost > 1 && ` (Costs ${action.action_cost} Actions)`}.
-                    </span>
+                    <span className="msb-action-name">{action.name}.</span>
                   </div>
                   <p className="msb-action-desc">{action.description}</p>
                 </div>
@@ -233,20 +234,20 @@ export function MonsterStatBlockCard({ monster, showMathDetail, onMonsterRenamed
           </>
         )}
 
-        {/* ── Section 8: Lair Actions ── */}
+        {/* ── Section 7: Lair Actions ── */}
         {hasLair && (
           <>
             <hr className="msb-divider" />
             <div>
               <div className="msb-section-heading">Lair Actions</div>
               <p className="msb-legendary-intro">
-                On initiative count 20 (losing initiative ties), the {creature_archetype_name}{' '}
+                On initiative count 20 (losing initiative ties), the {statBlock.name}{' '}
                 can take a lair action.
               </p>
               <ul style={{ margin: 0, paddingLeft: '1.1rem' }}>
-                {abilities.lair_actions.map((action, i) => (
+                {statBlock.lair_actions!.map((action, i) => (
                   <li key={i} className="msb-action-desc" style={{ marginBottom: '0.3rem' }}>
-                    {action.description}
+                    <strong>{action.name}.</strong> {action.description}
                   </li>
                 ))}
               </ul>
@@ -254,23 +255,14 @@ export function MonsterStatBlockCard({ monster, showMathDetail, onMonsterRenamed
           </>
         )}
 
-        {/* ── Section 9: Math Detail ── */}
-        {hasMathDetail && (
+        {/* ── Section 8: Notes ── */}
+        {statBlock.notes && (
           <>
             <hr className="msb-divider" />
-            <details className="msb-math-details">
-              <summary>Math Detail</summary>
-              <table className="msb-math-table">
-                <tbody>
-                  {Object.entries(stats.show_math_detail).map(([k, v]) => (
-                    <tr key={k}>
-                      <td>{k}</td>
-                      <td>{typeof v === 'object' ? JSON.stringify(v) : String(v)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </details>
+            <div>
+              <div className="msb-section-heading">Notes</div>
+              <p className="msb-action-desc">{statBlock.notes}</p>
+            </div>
           </>
         )}
       </div>

@@ -1748,7 +1748,7 @@ report that in the plan and propose the smallest integration.
 
 ### Task 5.2 - Stat Block View and D&D Beyond Export From Derived Data
 
-**Status:** [ ] Not started
+**Status:** [x] Complete
 
 **Depends on:** Tasks 3.2, 5.1 complete
 
@@ -1781,11 +1781,77 @@ writing any code.
 ```
 
 **Completion Criteria:**
-- [ ] Stat block reads derived actions and multiattack text
-- [ ] Overrides apply with an indicator
-- [ ] Inline rename edits the right record
-- [ ] D&D Beyond export uses derived, override-resolved data with rollable tags
-- [ ] Tests pass
+- [x] Stat block reads derived actions and multiattack text
+- [x] Overrides apply with an indicator
+- [x] Inline rename edits the right record
+- [x] D&D Beyond export uses derived, override-resolved data with rollable tags
+- [x] Tests pass
+
+**Implementation Notes:**
+- Found that `MonsterStatBlockCard.tsx` was the only remaining consumer of the legacy
+  `GeneratedMonster`/`abilities.standard_actions` JSON shape -- `MonsterDetailPage.tsx` (Task 3.2)
+  had already solved this exact problem for the Monster Library detail page by splitting
+  `derived_actions_text` on newlines and treating a leading "The ... makes N attacks" line as
+  multiattack. Rebuilt the card around the same pattern instead of inventing a second one, now
+  taking a `CombatStatBlock` (`MonsterLibraryDetailOut` + `overrides_applied`/`encounter_id`/
+  `entry_id`) instead of `GeneratedMonster`.
+- New shared backend builder: `saved_encounter_service.build_combat_stat_block(entry, db)` resolves
+  one `SavedEncounterMonster` through the existing `resolve_monster()` three-layer calculator (name,
+  hp_each, ac, attack_bonus, damage_per_round -- unchanged from Task 1.3) and builds
+  `derived_actions_text` via the same `build_derived_actions_text`/`_turn_entries_grouped`/
+  `_derived_action_sources` helpers Task 3.2 already shipped, now relocated from the router into the
+  service layer (as `primary_standard_turn`/`turn_entries_grouped`/`derived_action_sources`) so both
+  call sites below can share them. `overrides_applied` is true when any of name/hp_each/ac/
+  attack_bonus resolved from the override layer -- exactly the four fields the task named (not
+  damage_override, which affects budget math, not display). The resolved attack_bonus is also the
+  fallback bonus for any damage source without its own `attack_bonus`, so an attack-bonus override
+  correctly reaches sources that don't set one.
+- Two new endpoints share that builder: `GET /monster-factory/encounters/{id}/entries/{id}/stat-block`
+  (new -- planned combat entries had no stat block viewer at all before this task) and the existing
+  `GET /scenes/{id}/enemies/{id}/stat-block` (changed from returning the raw `MonsterStatBlockOut` to
+  the override-resolved `CombatStatBlockOut`).
+- D&D Beyond export rebuilt the same way: `build_combat_dndbeyond_export(entry, db)` formats the same
+  derived data with rollable tags (`[[/r 1d6+2]]`, and a new `[[/save {dc} {ability-abbrev}]]` tag --
+  e.g. `[[/save 15 dex]]` -- since the old format's `[[/save N]]` had no ability, which the task's
+  target format explicitly calls for). Legendary/lair actions are plain `{name, description}` text
+  (no embedded dice -- that architecture note predates this task) and keep the old free-text `DC N` ->
+  `[[/save N]]` replacement since there's no separate ability field to pull into those. Replaced the
+  generic `POST /export/dndbeyond` (client-constructed `GeneratedMonster` body) with
+  `POST .../entries/{id}/export/dndbeyond` (no body -- resolves and formats server-side); its only
+  caller was the scene stat-block viewer, which now has an `entry_id` to call it with directly.
+- This was the last caller of `GeneratedMonster`/`GenerateEncounterInput`/`GeneratedEncounter`/
+  `EncounterComposition(Slot)`/`PartyMember`/`PartyProfile`/`DifficultyTargets`/
+  `CalculatedMonsterStats`/`AssignedAbility`/`MonsterAbilitySet`/`SaveEncounterInput`/
+  `SaveMonsterTemplateInput` on both sides. Removed all of them (backend: trimmed
+  `encounter_orchestrator.py` down to the `_load_profile`/`_load_flavors` loaders
+  `planned_combat_service.py` still needs; frontend: deleted from `types/monsterFactory.ts` and the
+  dead `useGenerateEncounter`/`useSaveEncounter`/`useSaveMonsterTemplate`/`useExportDnDBeyond` hooks
+  from `useMonsterFactory.ts`). Also found and fixed a real gap from this session's own earlier Task
+  5.1 work: that cleanup had been described as done but the actual edit to `useMonsterFactory.ts`
+  never landed, leaving three hooks calling backend routes Task 5.1 had already deleted (`/generate`,
+  the legacy `encounter`-shaped `/encounters` POST shape, `/monsters/templates` POST) -- caught via
+  grep for external references before deleting the types, not via a test failure.
+- Found and fixed a real rendering bug live: the new Planned Combat entry's "Stat Block" button opens
+  its modal from inside `EntryRow`, which renders inside a `<table><tbody>` -- a plain sibling `<div>`
+  overlay there is invalid HTML (`<div> cannot be a child of <tbody>`) and the browser relocates it
+  out of the table, which broke the modal. Fixed by rendering both the stat block modal and the
+  D&D Beyond export modal through `createPortal(..., document.body)`, matching the existing
+  `CharacterModal.tsx`/`WikiArticleModal.tsx` convention -- caught live, not by the component-level
+  unit tests (jsdom's `render()` doesn't nest inside a real `<tbody>`).
+- New tests: backend `test_combat_stat_block.py` (derived actions + multiattack for an entry,
+  overrides changing hp/ac/attack_bonus and name with `overrides_applied`, the scene-enemy endpoint
+  resolving the same way, export rollable tags for both attack and save-based sources with the
+  ability abbreviation); frontend `MonsterStatBlockCard.test.tsx` (multiattack + per-line rendering,
+  tuned badge only when overridden, renaming the monster calls `onRenameMonster`, renaming an action
+  calls `onRenameDamageSource` with that source's id, names aren't editable without the callbacks).
+  Backend suite 550 passed (544 + 6 new); frontend suite 217 passed (211 + 6 new); `npx tsc --noEmit`
+  clean.
+- Verified live against the e2e Playwright/MySQL stack: built a monster with one damage source in
+  the Planned Combat builder, opened its new "Stat Block" button, confirmed the derived Actions line
+  renders; renamed the damage source inline (updates immediately); renamed the monster inline (sets
+  `name_override`, shows "Tuned for this combat"); exported to D&D Beyond and confirmed the Actions
+  textarea contains a `[[/r ...]]` tag; attached that same planned combat to a fresh storyline scene
+  and confirmed the scene enemy's "Stat Block" button shows the identical renamed/overridden state.
 
 ---
 

@@ -16,7 +16,8 @@ from ..models import (
     SceneEnemy,
     SceneShopItem,
 )
-from ..monster_factory_schemas import MonsterStatBlockOut
+from ..monster_factory_schemas import CombatStatBlockOut
+from ..monster_factory.services.saved_encounter_service import build_combat_stat_block
 from ..schemas import (
     SceneEnemyCreate,
     SceneEnemyOut,
@@ -186,13 +187,15 @@ def update_enemy(
     return enemy
 
 
-@router.get("/{scene_id}/enemies/{enemy_id}/stat-block", response_model=MonsterStatBlockOut)
+@router.get("/{scene_id}/enemies/{enemy_id}/stat-block", response_model=CombatStatBlockOut)
 def get_enemy_stat_block(
     scene_id: str,
     enemy_id: str,
     db: DBSession = Depends(get_db),
     _: str = Depends(verify_token),
-) -> MonsterStatBlock:
+) -> CombatStatBlockOut:
+    """The override-resolved stat block for the planned combat entry this
+    enemy is linked to (Combat Planner rework Task 5.2)."""
     enemy = (
         db.query(SceneEnemy)
         .options(
@@ -210,7 +213,7 @@ def get_enemy_stat_block(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="No stat block linked to this enemy",
         )
-    return enemy.saved_encounter_monster.monster_stat_block
+    return build_combat_stat_block(enemy.saved_encounter_monster, db)
 
 
 @router.delete("/{scene_id}/enemies/{enemy_id}", status_code=status.HTTP_204_NO_CONTENT)

@@ -124,9 +124,7 @@ export interface EncounterListFilters {
 }
 
 /** Create a blank combat, or persist a quickstart draft (campaign_id + a
- * matching preset_id are required when draft is given). Named distinctly
- * from monsterFactory.ts's deprecated SaveEncounterInput (the legacy
- * GeneratedEncounter-based create), which stays with the old-wizard flow. */
+ * matching preset_id are required when draft is given). */
 export interface PlannedCombatCreateInput {
   draft?: DraftPlannedCombat | null
   name: string
@@ -257,7 +255,7 @@ export interface DraftMonsterSlot {
 }
 
 /** Unpersisted draft returned by POST /quickstart -- nothing is saved until
- * it's passed back as SaveEncounterInput.draft. */
+ * it's passed back via PlannedCombatCreateInput.draft. */
 export interface DraftPlannedCombat {
   template_name: string
   hp_budget: number

@@ -1,31 +1,20 @@
 """
 Encounter Orchestrator — Task 2.5
 
-Defines GeneratedMonster (the shape the D&D Beyond export still formats) and
-loader helpers shared with the Planned Combat service. The encounter-generation
-pipeline these loaders originally supported (GenerateEncounterInput /
-GeneratedEncounter / generate_encounter()) was retired in the Combat Planner
-rework (Task 5.1) in favor of the quickstart suggestion engine and the Planned
-Combat builder.
+Loader helpers shared with the Planned Combat service. The encounter-
+generation pipeline these loaders originally supported (GenerateEncounterInput
+/ GeneratedEncounter / generate_encounter(), and the GeneratedMonster shape
+the D&D Beyond export used to format) was retired in the Combat Planner
+rework (Tasks 5.1/5.2) in favor of the quickstart suggestion engine, the
+Planned Combat builder, and the stat block/export views reading damage
+sources and the primary turn directly.
 """
 from __future__ import annotations
 
-from pydantic import BaseModel
 from sqlalchemy.orm import Session as DBSession, selectinload
 
 from ...models import AbilityFlavor, GMProfile
-from .ability_assignment import AbilityFlavorInput, MonsterAbilitySet
-from .monster_stats import CalculatedMonsterStats
-
-
-class GeneratedMonster(BaseModel):
-    slot_index: int
-    combat_role_name: str
-    creature_archetype_name: str
-    count: int
-    is_boss: bool
-    stats: CalculatedMonsterStats
-    abilities: MonsterAbilitySet
+from .ability_assignment import AbilityFlavorInput
 
 
 def _flavor_to_input(flavor: AbilityFlavor) -> AbilityFlavorInput:

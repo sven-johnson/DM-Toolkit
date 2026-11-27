@@ -54,6 +54,12 @@
   border: 1px solid var(--border);
 }
 
+.msb-badge--tuned {
+  background: color-mix(in srgb, #e6a817 18%, var(--bg-card));
+  color: #8a5d00;
+  border: 1px solid color-mix(in srgb, #e6a817 45%, var(--border));
+}
+
 .msb-subtitle {
   font-size: 0.78rem;
   color: var(--text-muted);

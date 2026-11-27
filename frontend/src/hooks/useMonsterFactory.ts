@@ -4,22 +4,16 @@ import type {
   AbilityFlavor,
   CombatRoleArchetype,
   CreatureArchetype,
-  DnDBeyondExport,
   EncounterTemplate,
   EncounterTemplateSlot,
-  GenerateEncounterInput,
-  GeneratedEncounter,
-  GeneratedMonster,
   GMProfile,
   GMProfileCreate,
   GMProfileUpdate,
   PagedTemplates,
   Preset,
-  SaveEncounterInput,
-  SaveMonsterTemplateInput,
 } from '../types/monsterFactory'
 import type { MonsterStatBlock } from '../types/monsterLibrary'
-import type { CombatDifficultyPreset, CombatDifficultyPresetInput, SavedEncounter } from '../types/plannedCombat'
+import type { CombatDifficultyPreset, CombatDifficultyPresetInput } from '../types/plannedCombat'
 
 const BASE = '/monster-factory'
 
@@ -185,54 +179,6 @@ export function useMonsterTemplate(id: string | null) {
 
 // ── Mutations ─────────────────────────────────────────────────────────────────
 
-/** @deprecated Old wizard "generate" flow, superseded by the quickstart
- * suggestion engine. Task 4.9 could not retire this: EncounterCompositionBuilder
- * (inside the old EncounterWizard) still calls it for a live preview, and the
- * wizard itself is still the only thing backing SceneCard's "Create with
- * Monster Factory" button until Task 5.1 replaces that with the Planned
- * Combat builder. Remove once that lands. */
-export function useGenerateEncounter() {
-  return useMutation<GeneratedEncounter, Error, GenerateEncounterInput>({
-    mutationFn: async (body) => {
-      const { data } = await apiClient.post<GeneratedEncounter>(`${BASE}/generate`, body)
-      return data
-    },
-  })
-}
-
-/** @deprecated Old wizard "save a generated encounter" flow. Still backs
- * SceneMonsterFactoryModal's "Create with Monster Factory" -- see
- * useGenerateEncounter's note above. Use usePlannedCombat.ts's
- * useCreatePlannedCombat for new code. */
-export function useSaveEncounter() {
-  const queryClient = useQueryClient()
-  return useMutation<SavedEncounter, Error, SaveEncounterInput>({
-    mutationFn: async (body) => {
-      const { data } = await apiClient.post<SavedEncounter>(`${BASE}/encounters`, body)
-      return data
-    },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['monster-factory', 'encounters'] })
-    },
-  })
-}
-
-export function useSaveMonsterTemplate() {
-  const queryClient = useQueryClient()
-  return useMutation<MonsterStatBlock, Error, SaveMonsterTemplateInput>({
-    mutationFn: async (body) => {
-      const { data } = await apiClient.post<MonsterStatBlock>(
-        `${BASE}/monsters/templates`,
-        body,
-      )
-      return data
-    },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['monster-factory', 'monster-templates'] })
-    },
-  })
-}
-
 // useDeleteEncounter moved to usePlannedCombat.ts (Task 4.1) -- deleting a
 // planned combat isn't specific to the old wizard flow.
 
@@ -397,19 +343,3 @@ export function useSetDefaultProfile() {
   })
 }
 
-// ── D&D Beyond export ─────────────────────────────────────────────────────────
-
-export function useExportDnDBeyond() {
-  return useMutation<DnDBeyondExport, Error, GeneratedMonster>({
-    mutationFn: async (monster) => {
-      const { data } = await apiClient.post<DnDBeyondExport>(
-        `${BASE}/export/dndbeyond`,
-        { monster },
-      )
-      return data
-    },
-  })
-}
-
-// Re-export GeneratedMonster so consumers can import from this module
-export type { GeneratedMonster }

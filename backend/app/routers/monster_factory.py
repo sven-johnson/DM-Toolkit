@@ -43,6 +43,7 @@ from ..monster_factory_schemas import (
     CombatDifficultyPresetIn,
     CombatDifficultyPresetOut,
     CombatRoleArchetypeOut,
+    CombatStatBlockOut,
     CreatureArchetypeOut,
     EncounterTemplateOut,
     EncounterTemplateSlotOut,
@@ -63,15 +64,10 @@ from ..monster_factory_schemas import (
     SavedEncounterOut,
     SavedEncounterSummaryOut,
 )
-from ..monster_factory.calculators.derived_actions import (
-    DerivedActionSource,
-    DerivedActionTurnEntry,
-    build_derived_actions_text,
-)
-from ..monster_factory.calculators.encounter_orchestrator import GeneratedMonster
+from ..monster_factory.calculators.derived_actions import build_derived_actions_text
 from ..monster_factory.calculators.budget import PartySnapshot, TallyResult
 from ..monster_factory.calculators.quickstart import DraftMonsterSlot, DraftPlannedCombat, PresetInput, SlotOverride
-from ..monster_factory.export.dndbeyond import DnDBeyondExport, generate_dndbeyond_export
+from ..monster_factory.export.dndbeyond import DnDBeyondExport
 from ..monster_factory.services.character_combat_service import (
     CharacterTurnSummary,
     ConvertManualResult,
@@ -94,15 +90,18 @@ from ..monster_factory.services.planned_combat_service import (
     resolve_encounter_entries,
     save_as_template as _save_as_template,
 )
+from ..monster_factory.services.saved_encounter_service import (
+    build_combat_dndbeyond_export,
+    build_combat_stat_block,
+    derived_action_sources,
+    primary_standard_turn,
+    turn_entries_grouped,
+)
 from ..routers.combat import LineItemIn, ReorderItem, TurnIn
 from ..schemas import DamageSourceCreate, DamageSourceRead, DamageSourceUpdate, DamageSourceUsageOut, DamageSourceUsageTurn, DamageSourceUsageEncounter
 
 
 # ── Request schemas for new endpoints ─────────────────────────────────────────
-
-class ExportDnDBeyondIn(BaseModel):
-    monster: GeneratedMonster
-
 
 class SaveEncounterIn(BaseModel):
     """Create a planned combat. Either:
@@ -1224,6 +1223,33 @@ def delete_encounter_entry(encounter_id: str, entry_id: str, db: Session = Depen
     return EntryWriteOut(entry=None, tally=compute_encounter_tally(encounter, db))
 
 
+@router.get("/encounters/{encounter_id}/entries/{entry_id}/stat-block", response_model=CombatStatBlockOut)
+def get_entry_stat_block(encounter_id: str, entry_id: str, db: Session = Depends(get_db)):
+    """The override-resolved stat block for one planned combat entry
+    (Combat Planner rework Task 5.2)."""
+    _encounter, error = _get_encounter_or_404(encounter_id, db)
+    if error:
+        return error
+    entry, error = _get_entry_or_404(encounter_id, entry_id, db)
+    if error:
+        return error
+    return build_combat_stat_block(entry, db)
+
+
+@router.post("/encounters/{encounter_id}/entries/{entry_id}/export/dndbeyond", response_model=DnDBeyondExport)
+def export_entry_dndbeyond(encounter_id: str, entry_id: str, db: Session = Depends(get_db)):
+    """D&D Beyond export for one planned combat entry, from the same derived
+    data and override-resolved values as the stat block view above (Combat
+    Planner rework Task 5.2)."""
+    _encounter, error = _get_encounter_or_404(encounter_id, db)
+    if error:
+        return error
+    entry, error = _get_entry_or_404(encounter_id, entry_id, db)
+    if error:
+        return error
+    return build_combat_dndbeyond_export(entry, db)
+
+
 # ── Quickstart (Combat Planner rework Task 3.3) ───────────────────────────────
 
 @router.post("/quickstart", response_model=DraftPlannedCombat)
@@ -1357,51 +1383,14 @@ def _get_or_create_custom_role(db: Session) -> CombatRoleArchetype:
     return role
 
 
-def _primary_standard_turn(monster_id: str, db: Session) -> CharacterCombatTurn | None:
-    return (
-        db.query(CharacterCombatTurn)
-        .options(selectinload(CharacterCombatTurn.line_items))
-        .filter(
-            CharacterCombatTurn.monster_stat_block_id == monster_id,
-            CharacterCombatTurn.turn_type == "standard",
-            CharacterCombatTurn.is_primary == True,  # noqa: E712
-        )
-        .first()
-    )
-
-
-def _turn_entries_grouped(turn: CharacterCombatTurn) -> list[DerivedActionTurnEntry]:
-    grouped: dict[str, int] = {}
-    order: list[str] = []
-    for li in sorted(turn.line_items, key=lambda li: (li.sort_order, li.id)):
-        name = li.entry_name
-        if name not in grouped:
-            grouped[name] = 0
-            order.append(name)
-        grouped[name] += li.quantity
-    return [DerivedActionTurnEntry(name=n, quantity=grouped[n]) for n in order]
-
-
-def _derived_action_sources(monster: MonsterStatBlock) -> list[DerivedActionSource]:
-    sources = sorted(monster.damage_sources, key=lambda s: (s.sort_order, s.id))
-    return [
-        DerivedActionSource(
-            name=s.name, kind=s.kind, range_text=s.range_text, attack_bonus=s.attack_bonus,
-            save_dc=s.save_dc, save_ability=s.save_ability, damage_type=s.damage_type,
-            average_damage=s.average_damage, dice_notation=s.dice_notation,
-        )
-        for s in sources
-    ]
-
-
 def _monster_library_detail(monster: MonsterStatBlock, db: Session) -> MonsterLibraryDetailOut:
-    primary_turn = _primary_standard_turn(monster.id, db)
+    primary_turn = primary_standard_turn(monster.id, db)
     turn_summary = get_turn_summary(primary_turn.id, db) if primary_turn else None
-    turn_entries = _turn_entries_grouped(primary_turn) if primary_turn else []
+    turn_entries = turn_entries_grouped(primary_turn) if primary_turn else []
     actions_text = build_derived_actions_text(
         monster_name=monster.name,
         monster_attack_bonus=monster.attack_bonus,
-        damage_sources=_derived_action_sources(monster),
+        damage_sources=derived_action_sources(monster),
         primary_turn_entries=turn_entries,
     )
     damage_sources = sorted(monster.damage_sources, key=lambda s: (s.sort_order, s.id))
@@ -1471,7 +1460,7 @@ def list_library_monsters(
     items = []
     for m in page_items:
         out = MonsterStatBlockOut.model_validate(m)
-        primary_turn = _primary_standard_turn(m.id, db)
+        primary_turn = primary_standard_turn(m.id, db)
         out.damage_per_round = get_turn_summary(primary_turn.id, db).turn_total if primary_turn else None
         items.append(out)
 
@@ -2021,14 +2010,5 @@ def _level_tier(avg_level: int) -> int:
     if avg_level <= 10: return 2
     if avg_level <= 16: return 3
     return 4
-
-
-@router.post("/export/dndbeyond", response_model=DnDBeyondExport)
-def export_dndbeyond(body: ExportDnDBeyondIn) -> DnDBeyondExport:
-    """Format a GeneratedMonster for pasting into D&D Beyond's homebrew creator.
-
-    Pure computation — no database access.
-    """
-    return generate_dndbeyond_export(body.monster)
 
 

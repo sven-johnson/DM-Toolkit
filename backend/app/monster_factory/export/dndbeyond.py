@@ -1,8 +1,10 @@
 """D&D Beyond homebrew export formatter.
 
-Pure Python — no database access. Converts a GeneratedMonster into
-pre-formatted text sections ready to paste into D&D Beyond's
-homebrew monster creation form.
+Pure Python — no database access. Formats a monster's derived actions
+(damage sources + primary standard turn, same data as the stat block view)
+into pre-formatted text sections ready to paste into D&D Beyond's homebrew
+monster creation form (Combat Planner rework Task 5.2; previously built from
+the retired wizard's GeneratedMonster shape instead).
 """
 from __future__ import annotations
 
@@ -11,9 +13,12 @@ import re
 
 from pydantic import BaseModel
 
-from ..calculators.ability_assignment import AssignedAbility, MonsterAbilitySet
-from ..calculators.encounter_orchestrator import GeneratedMonster
-from ..calculators.monster_stats import CalculatedMonsterStats
+from ...models import MonsterStatBlock
+from ..calculators.derived_actions import (
+    DerivedActionSource,
+    DerivedActionTurnEntry,
+    build_multiattack_line,
+)
 
 
 # ── Output schema ─────────────────────────────────────────────────────────────
@@ -80,131 +85,137 @@ def _hp_dice(hp: int, con_score: int) -> str:
 
 
 def _replace_save_dc(text: str) -> str:
-    """Replace 'DC N' with D&D Beyond rollable save tag [[/save N]]."""
+    """Replace 'DC N' with D&D Beyond rollable save tag [[/save N]] in free text
+    (legendary/lair action descriptions, which carry no separate ability field)."""
     return re.sub(r'DC (\d+)', r'[[/save \1]]', text)
 
 
-def _dice_tag(dice_str: str, bonus: int) -> str:
-    """Build a D&D Beyond rollable damage tag: [[/r 2d6+3]]."""
-    if dice_str == "—":
-        return ""
-    notation = dice_str
-    if bonus > 0:  notation += f"+{bonus}"
-    elif bonus < 0: notation += str(bonus)
-    return f"[[/r {notation}]]"
+_ABILITY_ABBREV = {
+    "strength": "str", "dexterity": "dex", "constitution": "con",
+    "intelligence": "int", "wisdom": "wis", "charisma": "cha",
+}
 
 
-def _format_action(action: AssignedAbility) -> str:
-    tag = _dice_tag(action.damage_dice, action.damage_bonus)
-    if not tag:
-        # Non-damage action — use description directly
-        return f"***{action.name}.*** {_replace_save_dc(action.description)}"
+def _ability_abbrev(ability: str | None) -> str:
+    return _ABILITY_ABBREV.get((ability or "dexterity").lower(), "dex")
 
-    range_type = "Melee" if "melee" in action.range.lower() else "Ranged"
+
+def _save_tag(dc: int, ability: str | None) -> str:
+    """Rollable save tag with the DC and ability abbreviation: [[/save 15 dex]]."""
+    return f"[[/save {dc} {_ability_abbrev(ability)}]]"
+
+
+def _damage_tag(dice_notation: str) -> str:
+    """Rollable damage tag: [[/r 2d6+3]]. dice_notation already has any flat
+    modifier baked in (DamageSource.dice_notation)."""
+    return f"[[/r {dice_notation}]]"
+
+
+def _format_derived_source(source: DerivedActionSource, monster_attack_bonus: int) -> str:
+    """One Actions-section line for a single damage source, with rollable tags."""
+    damage_type = f" {source.damage_type}" if source.damage_type else ""
+    tag = _damage_tag(source.dice_notation)
+
+    if source.save_dc is not None:
+        ability_name = source.save_ability or "Dexterity"
+        return (
+            f"***{source.name}.*** {ability_name} Saving Throw: {_save_tag(source.save_dc, source.save_ability)}. "
+            f"Hit: {tag}{damage_type} damage."
+        )
+
+    is_ranged = bool(source.kind and "ranged" in source.kind.lower())
+    attack_word = "Ranged" if is_ranged else "Melee"
+    bonus = source.attack_bonus if source.attack_bonus is not None else monster_attack_bonus
+    range_text = source.range_text or ("" if is_ranged else "reach 5 ft.")
+    range_part = f", {range_text}" if range_text else ""
     return (
-        f"***{action.name}.*** "
-        f"{range_type} Weapon Attack: +{action.attack_bonus} to hit, {action.range}. "
-        f"Hit: {tag} {action.damage_type} damage."
+        f"***{source.name}.*** {attack_word} Attack: +{bonus} to hit{range_part}. "
+        f"Hit: {tag}{damage_type} damage."
     )
 
 
-def _format_legendary(action: AssignedAbility) -> str:
-    cost_str = f" (Costs {action.action_cost} Actions)" if action.action_cost > 1 else ""
-    desc = _replace_save_dc(action.description)
-    tag  = _dice_tag(action.damage_dice, action.damage_bonus)
-    if tag:
-        desc = re.sub(
-            r'\d+d\d+(?:[+-]\d+)?',
-            tag,
-            desc,
-            count=1,
-        )
-    return f"***{action.name}{cost_str}.*** {desc}"
-
-
-def _format_special_traits(traits: list[str]) -> str:
-    parts: list[str] = []
-    for trait in traits:
-        dot = trait.find('.')
-        if dot >= 0:
-            name = trait[:dot]
-            desc = trait[dot + 1:].strip()
-            parts.append(f"***{name}.*** {desc}")
-        else:
-            parts.append(trait)
-    return "\n\n".join(parts)
-
-
-def _format_actions(abilities: MonsterAbilitySet) -> str:
-    parts: list[str] = []
-    if abilities.multiattack_description:
-        parts.append(f"***Multiattack.*** {abilities.multiattack_description}")
-    for action in abilities.standard_actions:
-        parts.append(_format_action(action))
-    return "\n\n".join(parts)
-
-
-def _format_legendary_actions(
-    abilities: MonsterAbilitySet,
-    stats: CalculatedMonsterStats,
-    name: str,
+def _format_derived_actions(
+    monster_name: str,
+    monster_attack_bonus: int,
+    damage_sources: list[DerivedActionSource],
+    primary_turn_entries: list[DerivedActionTurnEntry],
 ) -> str:
-    if not abilities.legendary_actions:
+    parts: list[str] = []
+    multiattack = build_multiattack_line(monster_name, primary_turn_entries)
+    if multiattack:
+        parts.append(f"***Multiattack.*** {multiattack}")
+    for source in damage_sources:
+        parts.append(_format_derived_source(source, monster_attack_bonus))
+    return "\n\n".join(parts)
+
+
+def _format_legendary_actions_raw(actions: list[dict] | None, count: int, name: str) -> str:
+    """Legendary actions are plain {name, description} text entries (no
+    embedded combat math -- that lives in damage sources/turns instead)."""
+    if not actions:
         return ""
     intro = (
-        f"The {name} can take {stats.legendary_action_count} legendary action(s), "
+        f"The {name} can take {count} legendary action(s), "
         "choosing from the options below. Only one legendary action option can be "
         "used at a time and only at the end of another creature's turn. "
         f"The {name} regains spent legendary actions at the start of its turn."
     )
     lines = [intro]
-    for action in abilities.legendary_actions:
-        lines.append(_format_legendary(action))
+    for action in actions:
+        desc = _replace_save_dc(action.get("description", ""))
+        lines.append(f"***{action.get('name', '')}.*** {desc}")
     return "\n\n".join(lines)
 
 
-def _format_lair_actions(abilities: MonsterAbilitySet, name: str) -> str:
-    if not abilities.lair_actions:
+def _format_lair_actions_raw(actions: list[dict] | None, name: str) -> str:
+    if not actions:
         return ""
     intro = (
         f"On initiative count 20 (losing initiative ties), the {name} "
         "can take a lair action to cause one of the following effects:"
     )
-    bullets = [f"• {_replace_save_dc(a.description)}" for a in abilities.lair_actions]
+    bullets = [f"• {_replace_save_dc(a.get('description', ''))}" for a in actions]
     return "\n\n".join([intro] + bullets)
 
 
 # ── Public function ───────────────────────────────────────────────────────────
 
-def generate_dndbeyond_export(monster: GeneratedMonster) -> DnDBeyondExport:
-    stats     = monster.stats
-    abilities = monster.abilities
-    name      = monster.creature_archetype_name
-    size      = _size_label(stats.hp)
+def generate_dndbeyond_export_from_derived(
+    monster: MonsterStatBlock,
+    name: str,
+    hp: int,
+    ac: int,
+    attack_bonus: int,
+    damage_sources: list[DerivedActionSource],
+    primary_turn_entries: list[DerivedActionTurnEntry],
+) -> DnDBeyondExport:
+    """Build the export from the same derived data as the stat block view,
+    with name/hp/ac/attack_bonus already resolved to their per-combat
+    effective values (Combat Planner rework Task 5.2)."""
+    size = _size_label(hp)
 
     return DnDBeyondExport(
         name=name,
         meta_line=f"{size} {name}, Unaligned",
         cr_suggestion="—",
-        is_legendary=bool(abilities.legendary_actions),
-        hp=stats.hp,
-        hp_dice=_hp_dice(stats.hp, stats.con_score),
-        ac=stats.ac,
-        speed=f"{stats.speed} ft.",
-        str_score=stats.str_score,
-        dex_score=stats.dex_score,
-        con_score=stats.con_score,
-        int_score=stats.int_score,
-        wis_score=stats.wis_score,
-        cha_score=stats.cha_score,
-        special_traits_text=_format_special_traits(abilities.special_traits),
-        actions_text=_format_actions(abilities),
+        is_legendary=monster.has_legendary_actions,
+        hp=hp,
+        hp_dice=_hp_dice(hp, monster.con_score),
+        ac=ac,
+        speed=f"{monster.speed} ft.",
+        str_score=monster.str_score,
+        dex_score=monster.dex_score,
+        con_score=monster.con_score,
+        int_score=monster.int_score,
+        wis_score=monster.wis_score,
+        cha_score=monster.cha_score,
+        special_traits_text=monster.notes or "",
+        actions_text=_format_derived_actions(name, attack_bonus, damage_sources, primary_turn_entries),
         bonus_actions_text="",
         reactions_text="",
-        legendary_actions_text=_format_legendary_actions(abilities, stats, name),
-        lair_actions_text=_format_lair_actions(abilities, name),
-        characteristics_text=(
-            f"A fearsome {name} ({monster.combat_role_name} archetype) "
-            "generated by Monster Factory."
+        legendary_actions_text=_format_legendary_actions_raw(
+            monster.legendary_actions, monster.legendary_action_count, name,
         ),
+        lair_actions_text=_format_lair_actions_raw(monster.lair_actions, name),
+        characteristics_text=f"A fearsome {name} generated by Monster Factory.",
     )

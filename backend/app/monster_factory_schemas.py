@@ -473,6 +473,18 @@ class MonsterLibraryDetailOut(MonsterStatBlockOut):
     derived_actions_text: str
 
 
+class CombatStatBlockOut(MonsterLibraryDetailOut):
+    """A monster's stat block as seen from one combat entry (a planned
+    combat's SavedEncounterMonster or the scene enemy linked to it) --
+    name/hp/ac/attack_bonus/damage_per_round are the per-combat *effective*
+    values (library value unless this entry overrides it), not the library's
+    raw stat block (Combat Planner rework Task 5.2)."""
+
+    overrides_applied: bool
+    encounter_id: str
+    entry_id: str
+
+
 # ── Name Suggestions (Combat Planner rework Task 3.3; model from Task 1.5) ────
 
 class NameSuggestionCreate(BaseModel):

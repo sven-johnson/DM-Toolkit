@@ -1,14 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { shareToHpEach } from '../../lib/combatBudget'
 import type { PerEntryTally } from '../../lib/combatBudget'
 import {
   useDeleteEncounterEntry,
+  useEntryStatBlock,
+  useExportEntryDnDBeyond,
   useForkEncounterEntry,
   useUpdateEncounterEntry,
 } from '../../hooks/usePlannedCombat'
+import { useUpdateMonsterDamageSource } from '../../hooks/useMonsterLibrary'
 import type { EncounterEntryUpdateInput, ResolvedMonster, SavedEncounterMonster } from '../../types/plannedCombat'
+import type { DnDBeyondExport } from '../../types/monsterFactory'
 import { HitChanceCell } from './HitChanceCell'
+import { MonsterStatBlockCard } from '../MonsterFactory/MonsterStatBlockCard'
+import { DnDBeyondExportModal } from '../MonsterFactory/DnDBeyondExportModal'
+import '../MonsterFactory/SceneMonsterFactoryModal.css'
 
 interface Props {
   encounterId: string
@@ -30,6 +38,20 @@ export function EntryRow({
   const updateEntry = useUpdateEncounterEntry(encounterId)
   const deleteEntry = useDeleteEncounterEntry(encounterId)
   const forkEntry = useForkEncounterEntry(encounterId)
+
+  const [statBlockOpen, setStatBlockOpen] = useState(false)
+  const [sbExportData, setSbExportData] = useState<DnDBeyondExport | null>(null)
+  const { data: statBlock, refetch: refetchStatBlock } = useEntryStatBlock(encounterId, statBlockOpen ? entry.id : null)
+  const updateDamageSource = useUpdateMonsterDamageSource(statBlock?.id ?? '')
+  const exportEntryMutation = useExportEntryDnDBeyond(encounterId)
+
+  function handleRenameMonster(newName: string) {
+    updateEntry.mutate({ entryId: entry.id, name_override: newName }, { onSuccess: () => void refetchStatBlock() })
+  }
+
+  function handleRenameDamageSource(sourceId: number, newName: string) {
+    updateDamageSource.mutate({ sourceId, name: newName }, { onSuccess: () => void refetchStatBlock() })
+  }
 
   const resolvedHpEach = resolved ? Number(resolved.hp_each.value) : 0
   const resolvedAc = resolved ? Number(resolved.ac.value) : 0
@@ -110,16 +132,25 @@ export function EntryRow({
   const damagePerHp = perEntryTally?.damage_per_hp ?? null
 
   return (
+    <>
     <tr className="pcb-entry-row">
       <td className="pcb-entry-name-cell">
         <span>{name}</span>
         <div className="pcb-entry-actions">
-          <Link to={`/monsters/${monster.id}`} target="_blank" rel="noreferrer" title="Open stat block">
+          <Link to={`/monsters/${monster.id}`} target="_blank" rel="noreferrer" title="Open library stat block">
             Stat block
           </Link>
           <Link to={`/monsters/${monster.id}/edit`} target="_blank" rel="noreferrer" title="Edit monster">
             Edit
           </Link>
+          <button
+            type="button"
+            className="btn-ghost"
+            title="View this combat's effective stat block"
+            onClick={() => setStatBlockOpen(true)}
+          >
+            Stat Block
+          </button>
           <button type="button" className="btn-ghost" onClick={() => forkEntry.mutate(entry.id)}>
             Duplicate as new monster
           </button>
@@ -231,5 +262,47 @@ export function EntryRow({
         />
       </td>
     </tr>
+
+    {statBlockOpen && statBlock && createPortal(
+      <div className="sbm-overlay" onClick={() => { setStatBlockOpen(false); setSbExportData(null) }}>
+        <div className="sbm-modal" onClick={(e) => e.stopPropagation()}>
+          <div className="sbm-header">
+            <h2 className="sbm-title">{statBlock.name}</h2>
+            <button
+              type="button"
+              className="sbm-close"
+              onClick={() => { setStatBlockOpen(false); setSbExportData(null) }}
+              aria-label="Close"
+            >
+              ✕
+            </button>
+          </div>
+          <div className="sbm-body">
+            <MonsterStatBlockCard
+              statBlock={statBlock}
+              onRenameMonster={handleRenameMonster}
+              onRenameDamageSource={handleRenameDamageSource}
+            />
+          </div>
+          <div className="sbm-footer">
+            <button
+              type="button"
+              className="btn-ghost"
+              disabled={exportEntryMutation.isPending}
+              onClick={() => void exportEntryMutation.mutateAsync(entry.id).then(setSbExportData)}
+            >
+              {exportEntryMutation.isPending ? 'Loading…' : 'Export to D&D Beyond'}
+            </button>
+          </div>
+        </div>
+      </div>,
+      document.body,
+    )}
+
+    {sbExportData && createPortal(
+      <DnDBeyondExportModal exportData={sbExportData} onClose={() => setSbExportData(null)} />,
+      document.body,
+    )}
+    </>
   )
 }

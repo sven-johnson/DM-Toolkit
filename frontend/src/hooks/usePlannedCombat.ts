@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import apiClient from '../api/client'
-import type { EncounterTemplate } from '../types/monsterFactory'
+import type { DnDBeyondExport, EncounterTemplate } from '../types/monsterFactory'
+import type { CombatStatBlock } from '../types/monsterLibrary'
 import type {
   ApplyPresetInput,
   DistributeRemainderInput,
@@ -227,6 +228,33 @@ export function useReorderEncounterEntries(encounterId: string) {
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: _encounterKey(encounterId) })
+    },
+  })
+}
+
+/** The override-resolved stat block for one entry (Combat Planner rework
+ * Task 5.2) -- reads from damage sources and the primary standard turn,
+ * never the legacy actions JSON. */
+export function useEntryStatBlock(encounterId: string, entryId: string | null) {
+  return useQuery<CombatStatBlock>({
+    queryKey: [..._encounterKey(encounterId), 'entries', entryId, 'stat-block'],
+    queryFn: async () => {
+      const { data } = await apiClient.get<CombatStatBlock>(
+        `${BASE}/${encounterId}/entries/${entryId}/stat-block`,
+      )
+      return data
+    },
+    enabled: !!entryId,
+  })
+}
+
+export function useExportEntryDnDBeyond(encounterId: string) {
+  return useMutation<DnDBeyondExport, Error, string>({
+    mutationFn: async (entryId) => {
+      const { data } = await apiClient.post<DnDBeyondExport>(
+        `${BASE}/${encounterId}/entries/${entryId}/export/dndbeyond`,
+      )
+      return data
     },
   })
 }

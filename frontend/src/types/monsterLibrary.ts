@@ -81,6 +81,16 @@ export interface MonsterLibraryDetail extends MonsterStatBlock {
   derived_actions_text: string
 }
 
+/** A monster's stat block as seen from one combat entry (a planned combat's
+ * entry or the scene enemy linked to it) -- name/hp/ac/attack_bonus/
+ * damage_per_round are the per-combat *effective* values, not the library's
+ * raw stat block (Combat Planner rework Task 5.2). */
+export interface CombatStatBlock extends MonsterLibraryDetail {
+  overrides_applied: boolean
+  encounter_id: string
+  entry_id: string
+}
+
 export interface PagedMonsterLibrary {
   items: MonsterStatBlock[]
   total: number
