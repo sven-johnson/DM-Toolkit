@@ -1857,7 +1857,7 @@ writing any code.
 
 ### Task 5.3 - VTT Export
 
-**Status:** [ ] Not started
+**Status:** [x] Complete
 
 **Depends on:** Task 5.2 complete
 
@@ -1888,12 +1888,63 @@ before writing any code.
 ```
 
 **Completion Criteria:**
-- [ ] Export endpoint returns the v1 payload
-- [ ] UI offers JSON and zip bundle downloads
-- [ ] Images included in the zip with hashes in the JSON
-- [ ] No party data or private notes unless opted in
-- [ ] docs/VTT_EXPORT.md written with an example
-- [ ] Tests pass
+- [x] Export endpoint returns the v1 payload
+- [x] UI offers JSON and zip bundle downloads
+- [x] Images included in the zip with hashes in the JSON
+- [x] No party data or private notes unless opted in
+- [x] docs/VTT_EXPORT.md written with an example
+- [x] Tests pass
+
+**Implementation Notes:**
+- `GET /api/v1/monster-factory/encounters/{id}/export/vtt` takes `format` (`json` default, or `zip`)
+  and `include_notes` (`false` default) query params -- one endpoint for both downloads, since the
+  zip is just the same JSON payload (as `combat.json`) plus an `images/` folder, not a different
+  shape. Returns 404 for an unknown encounter.
+- New `build_vtt_export(encounter, db, include_notes=False)` in `planned_combat_service.py` resolves
+  every entry through the same `resolve_monster()` three-layer calculator the budget tally and stat
+  block view already use (Tasks 1.3/5.2) -- effective name/hp_each/ac/attack_bonus/damage_per_round,
+  no separate "base" value in the payload. Budget summary uses a new `compute_encounter_budget()`
+  (the raw/adjusted `hp_budget`/`damage_budget_per_round` ceiling itself, which
+  `compute_encounter_tally()` doesn't expose -- it only returns the allocated/pct/band view of that
+  ceiling), taking the `adjusted` values to match what `BudgetPanel`/`TallyStrip` already show the DM.
+- Party data is structurally absent from the schema (no party field exists anywhere to omit).
+  `combat.notes` (the DM's own planning notes) is the one field actually gated behind
+  `include_notes` -- each monster's own `notes` is flavor text for the token and is always included,
+  matching the payload's own field list in the prompt (listed unconditionally, unlike `combat.notes`
+  which the prompt's privacy line specifically calls out).
+- Image hashing is network I/O (fetching an externally-hosted `image_url` to hash/bundle it), not DB
+  access, so it lives in a new pure-ish `export/vtt.py` module (`fetch_image_bytes`,
+  `hash_image_bytes`, `image_filename`) alongside the schema, mirroring how `export/dndbeyond.py` is
+  kept DB-free. A fetch failure returns `None`, not an exception -- the monster still exports, just
+  without an `image` -- since a dead/slow image host shouldn't fail the whole combat's export.
+  `image.filename` is deterministic (`{monster.external_id}.{ext}`) so it matches exactly between the
+  JSON and the zip's `images/` folder, and multiple entries sharing the same underlying monster only
+  bundle its image once (deduped by filename, fetched once per `build_vtt_export` call).
+- Frontend: new `exportVttJson`/`exportVttZip` functions in `usePlannedCombat.ts` follow the existing
+  `exportWikiAll`/`exportWikiArticle` blob-download pattern (`useWiki.ts`) -- `Blob` +
+  `URL.createObjectURL` + a synthetic anchor click, extended with `responseType: 'blob'` for the zip
+  (binary) case, since no prior export in this codebase had downloaded anything but JSON. New
+  `VttExportButton.tsx` (own file, matching `SaveAsTemplateButton.tsx`'s inline-expanding-button
+  pattern) adds an "Include my DM notes" checkbox plus the two download buttons, wired into
+  `PlannedCombatPage.tsx`'s header next to Quickstart.
+- `docs/VTT_EXPORT.md` written with the full field-by-field schema, the delivery/query-param table,
+  an explicit Privacy section, and a validated example file at
+  `docs/examples/vtt_export_example.json` -- confirmed by actually loading it through
+  `VttExportPayload.model_validate()`, not just eyeballed by hand.
+- New tests: backend `test_vtt_export.py` (effective override values, no party data, `combat.notes`
+  gated behind `include_notes`, difficulty preset name lookup, image hash/filename/source_url via a
+  monkeypatched `fetch_image_bytes`, the zip's `combat.json` + `images/<filename>` contents, 404 for
+  an unknown encounter); frontend `VttExportButton.test.tsx` (panel expands on click, JSON download
+  request carries `format=json`/`include_notes=false` by default and triggers
+  `URL.createObjectURL`, the notes checkbox flips `include_notes=true` on the next request, zip
+  download carries `format=zip`). Backend suite 556 passed (550 + 6 new); frontend suite 221 passed
+  (217 + 4 new); `npx tsc --noEmit` clean.
+- Verified live against the e2e Playwright/MySQL stack: built a monster in the Planned Combat
+  builder, opened "Export for VTT", downloaded the JSON (confirmed `schema_version`,
+  `combat.notes: null` by default, and the monster's effective name in the saved file) and the zip
+  (confirmed a real `PK`-signed zip file download with the `.vtt.zip` extension) -- the zip's
+  internal contents are exhaustively covered by the backend unit tests above, so the live pass
+  checks the actual browser download mechanics instead of re-asserting the same thing.
 
 ---
 

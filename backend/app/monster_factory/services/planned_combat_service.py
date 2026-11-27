@@ -32,6 +32,7 @@ from ...rule_system_helpers import get_campaign_rule_system
 from ...rule_systems.loader import get_rule_system
 from ..calculators.budget import (
     AllocationEntry,
+    BudgetResult,
     BudgetSettings,
     ModelAdjustments,
     PartySnapshot,
@@ -52,6 +53,16 @@ from ..calculators.quickstart import (
     build_quickstart_draft,
 )
 from ..calculators.resolve_monster import ResolvedMonster
+from ..export.vtt import (
+    VttBudgetSummary,
+    VttCombat,
+    VttExportPayload,
+    VttImageRef,
+    VttMonster,
+    fetch_image_bytes,
+    hash_image_bytes,
+    image_filename,
+)
 from .character_combat_service import get_campaign_party_summary, resolve_monster_primary_turn
 from .monster_copy_service import copy_monster_stat_block
 from .saved_encounter_service import resolve_saved_encounter_monster
@@ -137,6 +148,86 @@ def compute_encounter_tally(
         _allocation_entries(encounter, resolved),
         _model_adjustments_from_encounter(encounter),
     )
+
+
+def compute_encounter_budget(encounter: SavedEncounter, db: DBSession) -> BudgetResult:
+    """The budget ceiling itself (hp_budget, damage_budget_per_round), as
+    opposed to compute_encounter_tally's allocated/pct/band view of it."""
+    return compute_budget(
+        _party_snapshot_from_encounter(encounter),
+        _budget_settings_from_encounter(encounter, db),
+        _model_adjustments_from_encounter(encounter),
+    )
+
+
+# ── VTT export (Combat Planner rework Task 5.3) ───────────────────────────────
+
+def build_vtt_export(
+    encounter: SavedEncounter, db: DBSession, *, include_notes: bool = False,
+) -> tuple[VttExportPayload, dict[str, bytes]]:
+    """The versioned VTT export payload for one planned combat, plus a
+    filename -> bytes map of any monster images successfully fetched (for
+    bundling into a zip; the JSON alone is returned as-is for the plain
+    download). Party data is never included. combat.notes (the DM's own
+    planning notes) is omitted unless include_notes is set -- each monster's
+    own notes field is flavor text for the token and is always included."""
+    resolved = resolve_encounter_entries(encounter, db)
+    budget = compute_encounter_budget(encounter, db)
+
+    preset_name = None
+    if encounter.preset_id:
+        preset = (
+            db.query(CombatDifficultyPreset)
+            .filter(CombatDifficultyPreset.id == encounter.preset_id)
+            .first()
+        )
+        preset_name = preset.name if preset else None
+
+    monsters: list[VttMonster] = []
+    images: dict[str, bytes] = {}
+    for entry in encounter.encounter_monsters:
+        r = resolved[entry.id]
+        monster = entry.monster_stat_block
+        image = None
+        if monster.image_url:
+            data = fetch_image_bytes(monster.image_url)
+            if data is not None:
+                filename = image_filename(monster.external_id, monster.image_url)
+                image = VttImageRef(
+                    filename=filename, sha256=hash_image_bytes(data), source_url=monster.image_url,
+                )
+                images[filename] = data
+
+        monsters.append(VttMonster(
+            entry_id=entry.id,
+            external_id=monster.external_id,
+            name=str(r.name.value),
+            count=entry.count,
+            hp_each=int(r.hp_each.value),
+            ac=int(r.ac.value),
+            attack_bonus=int(r.attack_bonus.value),
+            damage_per_round=float(r.damage_per_round.value),
+            speed=monster.speed,
+            tags=monster.tags,
+            notes=monster.notes,
+            image=image,
+        ))
+
+    payload = VttExportPayload(
+        combat=VttCombat(
+            id=encounter.id,
+            name=encounter.name,
+            notes=encounter.notes if include_notes else None,
+            difficulty_preset_name=preset_name,
+            budget=VttBudgetSummary(
+                expected_rounds=encounter.expected_rounds,
+                hp_budget=budget.adjusted.hp_budget,
+                damage_budget_per_round=budget.adjusted.damage_budget_per_round,
+            ),
+        ),
+        monsters=monsters,
+    )
+    return payload, images
 
 
 # ── Party helpers ─────────────────────────────────────────────────────────────

@@ -9,6 +9,7 @@ import { TallyStrip } from '../components/PlannedCombat/TallyStrip'
 import { EntriesSection } from '../components/PlannedCombat/EntriesSection'
 import { WarningsPanel } from '../components/PlannedCombat/WarningsPanel'
 import { QuickstartWizard } from '../components/PlannedCombat/QuickstartWizard'
+import { VttExportButton } from '../components/PlannedCombat/VttExportButton'
 import './PlannedCombatPage.css'
 
 export function PlannedCombatPage() {
@@ -96,6 +97,7 @@ export function PlannedCombatPage() {
         <button type="button" className="btn-ghost" onClick={() => setWizardOpen(true)}>
           Quickstart
         </button>
+        <VttExportButton encounterId={encounter.id} combatName={encounter.name} />
       </div>
 
       {wizardOpen && (

@@ -313,3 +313,36 @@ export function useDeleteNameSuggestion() {
     },
   })
 }
+
+// ── VTT export (Combat Planner rework Task 5.3) ───────────────────────────────
+
+function vttFilename(combatName: string, ext: 'json' | 'zip'): string {
+  const slug = combatName.trim().toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, '') || 'combat'
+  return `${slug}.vtt.${ext}`
+}
+
+function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
+/** Downloads the versioned VTT export payload alone, as a .json file. */
+export async function exportVttJson(encounterId: string, combatName: string, includeNotes: boolean): Promise<void> {
+  const { data } = await apiClient.get(`${BASE}/${encounterId}/export/vtt`, {
+    params: { format: 'json', include_notes: includeNotes },
+  })
+  downloadBlob(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), vttFilename(combatName, 'json'))
+}
+
+/** Downloads the same payload bundled with an images/ folder, as a .zip file. */
+export async function exportVttZip(encounterId: string, combatName: string, includeNotes: boolean): Promise<void> {
+  const { data } = await apiClient.get<Blob>(`${BASE}/${encounterId}/export/vtt`, {
+    params: { format: 'zip', include_notes: includeNotes },
+    responseType: 'blob',
+  })
+  downloadBlob(data, vttFilename(combatName, 'zip'))
+}

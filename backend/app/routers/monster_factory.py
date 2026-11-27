@@ -1,5 +1,8 @@
+import io
 import os
+import re
 import uuid
+import zipfile
 
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -68,6 +71,7 @@ from ..monster_factory.calculators.derived_actions import build_derived_actions_
 from ..monster_factory.calculators.budget import PartySnapshot, TallyResult
 from ..monster_factory.calculators.quickstart import DraftMonsterSlot, DraftPlannedCombat, PresetInput, SlotOverride
 from ..monster_factory.export.dndbeyond import DnDBeyondExport
+from ..monster_factory.export.vtt import VttExportPayload
 from ..monster_factory.services.character_combat_service import (
     CharacterTurnSummary,
     ConvertManualResult,
@@ -83,6 +87,7 @@ from ..monster_factory.services.planned_combat_service import (
     QuickstartRequest,
     apply_preset as _apply_preset_values,
     build_quickstart_draft_for_request,
+    build_vtt_export,
     compute_encounter_tally,
     distribute_remainder as _distribute_remainder,
     duplicate_encounter as _duplicate_encounter,
@@ -1248,6 +1253,40 @@ def export_entry_dndbeyond(encounter_id: str, entry_id: str, db: Session = Depen
     if error:
         return error
     return build_combat_dndbeyond_export(entry, db)
+
+
+@router.get("/encounters/{encounter_id}/export/vtt", response_model=VttExportPayload)
+def export_vtt(
+    encounter_id: str,
+    include_notes: bool = Query(False),
+    format: Literal["json", "zip"] = Query("json"),
+    db: Session = Depends(get_db),
+):
+    """Export a planned combat for the VTT (Combat Planner rework Task 5.3).
+    json (default) returns the versioned payload alone; zip bundles the same
+    payload (as combat.json) with an images/ folder of the referenced
+    monster images, keyed by the same filenames the JSON's image.filename
+    values use."""
+    encounter, error = _get_encounter_or_404(encounter_id, db)
+    if error:
+        return error
+    payload, images = build_vtt_export(encounter, db, include_notes=include_notes)
+    if format == "json":
+        return payload
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("combat.json", payload.model_dump_json(indent=2))
+        for filename, data in images.items():
+            zf.writestr(f"images/{filename}", data)
+    buf.seek(0)
+
+    safe_name = re.sub(r"[^A-Za-z0-9_-]+", "_", encounter.name).strip("_") or "combat"
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{safe_name}.vtt.zip"'},
+    )
 
 
 # ── Quickstart (Combat Planner rework Task 3.3) ───────────────────────────────

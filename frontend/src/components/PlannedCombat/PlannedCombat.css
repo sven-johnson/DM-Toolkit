@@ -575,3 +575,19 @@
 }
 
 .pcb-save-template input { width: 180px; }
+
+.pcb-vtt-export {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.pcb-vtt-export-notes {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}

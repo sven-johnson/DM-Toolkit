@@ -1,0 +1,48 @@
+{
+  "schema_version": "dmtoolkit.planned_combat.v1",
+  "combat": {
+    "id": "a1b2c3d4-0001-4000-8000-000000000001",
+    "name": "Goblin Ambush",
+    "notes": null,
+    "difficulty_preset_name": "Medium",
+    "budget": {
+      "expected_rounds": 4.0,
+      "hp_budget": 180.0,
+      "damage_budget_per_round": 23.3
+    }
+  },
+  "monsters": [
+    {
+      "entry_id": "a1b2c3d4-0002-4000-8000-000000000002",
+      "external_id": "a1b2c3d4-0003-4000-8000-000000000003",
+      "name": "Goblin Boss",
+      "count": 1,
+      "hp_each": 21,
+      "ac": 17,
+      "attack_bonus": 4,
+      "damage_per_round": 11.5,
+      "speed": 30,
+      "tags": ["goblinoid", "boss"],
+      "notes": "Hides behind its minions until it's the last one standing.",
+      "image": {
+        "filename": "a1b2c3d4-0003-4000-8000-000000000003.png",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b85",
+        "source_url": "https://cdn.example.com/monsters/goblin-boss.png"
+      }
+    },
+    {
+      "entry_id": "a1b2c3d4-0004-4000-8000-000000000004",
+      "external_id": "a1b2c3d4-0005-4000-8000-000000000005",
+      "name": "Goblin",
+      "count": 3,
+      "hp_each": 7,
+      "ac": 15,
+      "attack_bonus": 4,
+      "damage_per_round": 5.0,
+      "speed": 30,
+      "tags": ["goblinoid"],
+      "notes": null,
+      "image": null
+    }
+  ]
+}
