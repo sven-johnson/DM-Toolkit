@@ -1,4 +1,12 @@
 export type AoeShape = 'circle' | 'rectangle' | 'triangle'
+
+/**
+ * Half a 5ft cell. When a circle/rectangle's origin is moved from a grid
+ * intersection to the exact center of the occupied cell, every dimension
+ * measured outward from that origin is widened by this much so the shape's
+ * outer reach stays the same as it would starting from the cell's edge.
+ */
+export const AOE_SELF_ORIGIN_RANGE_BUMP_FT = 2.5
 export type AoeBlendMode = 'normal' | 'multiply' | 'add'
 export type AoeColor = 'yellow' | 'red' | 'blue' | 'dark-blue' | 'orange' | 'green' | 'purple'
 
@@ -22,6 +30,37 @@ export interface AoeMarker {
   baseFt: number       // width of the base
   /** Triangle only: snap apex to intersection corner, edge midpoint, or whichever is nearest. */
   alignTo: 'intersection' | 'center' | 'either'
+  /**
+   * Circle/rectangle only: snap the origin point to the nearest grid
+   * intersection ("intersect", default/unchanged behavior) or to the exact
+   * center of the nearest grid cell ("center" — e.g. a spell centered on self).
+   */
+  originAlign: 'intersect' | 'center'
+}
+
+/**
+ * Effective circle/rectangle dimensions used wherever the shape is actually
+ * consumed (rendering, hit-testing, affected-square math) — NOT stored state.
+ * When origin-aligned to "center", radius/width/height are widened by
+ * AOE_SELF_ORIGIN_RANGE_BUMP_FT so the shape's outer reach matches what the
+ * user typed, measured from the edge of the occupied cell rather than its
+ * center. The entered value itself is left untouched.
+ */
+export function getEffectiveAoeSizeFt(
+  shape: string,
+  originAlign: 'intersect' | 'center' | undefined,
+  radiusFt: number, widthFt: number, heightFt: number,
+): { radiusFt: number; widthFt: number; heightFt: number } {
+  if (originAlign !== 'center') return { radiusFt, widthFt, heightFt }
+  if (shape === 'circle') return { radiusFt: radiusFt + AOE_SELF_ORIGIN_RANGE_BUMP_FT, widthFt, heightFt }
+  if (shape === 'rectangle') {
+    return {
+      radiusFt,
+      widthFt: widthFt + AOE_SELF_ORIGIN_RANGE_BUMP_FT,
+      heightFt: heightFt + AOE_SELF_ORIGIN_RANGE_BUMP_FT,
+    }
+  }
+  return { radiusFt, widthFt, heightFt }
 }
 
 /** Configuration without placement coords — used for the panel and activeAoe state. */

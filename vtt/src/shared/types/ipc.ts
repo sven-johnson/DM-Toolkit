@@ -122,6 +122,7 @@ export interface GhostAoePayload {
   heightFt: number
   legFt: number
   baseFt: number
+  originAlign?: 'intersect' | 'center'
   intX: number
   intY: number
 }

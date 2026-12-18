@@ -4,6 +4,7 @@ import { AOE_COLOR_HEX, AOE_COLOR_LABELS, AOE_COLORS } from '../../shared/types/
 import { type AoePreset, deleteAoePreset, loadAoePresets, saveAoePreset } from '../../lib/vttDatabase'
 
 type AlignTo = 'intersection' | 'center' | 'either'
+type OriginAlign = 'intersect' | 'center'
 
 interface Props {
   onPlace: (config: AoeConfig) => void
@@ -57,6 +58,7 @@ export function AoeModal({ onPlace, isPlacing, onClose }: Props) {
   const [baseFt, setBaseFt] = useState(30)
   const [triLocked, setTriLocked] = useState(true)
   const [alignTo, setAlignTo] = useState<AlignTo>('intersection')
+  const [originAlign, setOriginAlign] = useState<OriginAlign>('intersect')
   const [color, setColor] = useState<AoeColor>('red')
   const [blendMode, setBlendMode] = useState<AoeBlendMode>('multiply')
   const [opacity, setOpacity] = useState(0.5)
@@ -81,20 +83,21 @@ export function AoeModal({ onPlace, isPlacing, onClose }: Props) {
   function handleTriLock() { const next = !triLocked; setTriLocked(next); if (next) setBaseFt(legFt) }
 
   function currentConfig(): AoeConfig {
-    return { shape, color, blendMode, opacity, rotation: 0, radiusFt, widthFt, heightFt, legFt, baseFt, alignTo }
+    return { shape, color, blendMode, opacity, rotation: 0, radiusFt, widthFt, heightFt, legFt, baseFt, alignTo, originAlign }
   }
 
   function applyPreset(p: AoePreset) {
     setShape(p.shape); setColor(p.color); setBlendMode(p.blendMode); setOpacity(p.opacity)
     setRadiusFt(p.radiusFt); setWidthFt(p.widthFt); setHeightFt(p.heightFt)
-    setLegFt(p.legFt); setBaseFt(p.baseFt); setAlignTo(p.alignTo)
+    setLegFt(p.legFt); setBaseFt(p.baseFt); setAlignTo(p.alignTo); setOriginAlign(p.originAlign)
     setRectLocked(p.widthFt === p.heightFt); setTriLocked(p.legFt === p.baseFt)
   }
 
   function handlePresetClick(p: AoePreset) {
     applyPreset(p)
     onPlace({ shape: p.shape, color: p.color, blendMode: p.blendMode, opacity: p.opacity, rotation: 0,
-      radiusFt: p.radiusFt, widthFt: p.widthFt, heightFt: p.heightFt, legFt: p.legFt, baseFt: p.baseFt, alignTo: p.alignTo })
+      radiusFt: p.radiusFt, widthFt: p.widthFt, heightFt: p.heightFt, legFt: p.legFt, baseFt: p.baseFt,
+      alignTo: p.alignTo, originAlign: p.originAlign })
   }
 
   async function handleSavePreset() {
@@ -103,7 +106,7 @@ export function AoeModal({ onPlace, isPlacing, onClose }: Props) {
     setSavingPreset(true)
     try {
       await saveAoePreset({ id: crypto.randomUUID(), name, shape, color, blendMode, opacity,
-        radiusFt, widthFt, heightFt, legFt, baseFt, alignTo, rotation: 0 })
+        radiusFt, widthFt, heightFt, legFt, baseFt, alignTo, originAlign, rotation: 0 })
       setPresetName('')
       await refreshPresets()
     } finally {
@@ -175,12 +178,27 @@ export function AoeModal({ onPlace, isPlacing, onClose }: Props) {
             </div>
 
             {shape === 'circle' && (
-              <div className="aoe-field-row">
-                <span className="aoe-field-label">Radius</span>
-                <input className="aoe-ft-input" type="number" min={5} step={5} value={radiusFt}
-                  onChange={(e) => setRadiusFt(clamp(Number(e.target.value)))} />
-                <span className="aoe-ft-unit">ft</span>
-              </div>
+              <>
+                <div className="aoe-field-row">
+                  <span className="aoe-field-label">Radius</span>
+                  <input className="aoe-ft-input" type="number" min={5} step={5} value={radiusFt}
+                    onChange={(e) => setRadiusFt(clamp(Number(e.target.value)))} />
+                  <span className="aoe-ft-unit">ft</span>
+                </div>
+                <div className="aoe-field-row" style={{ marginTop: '0.35rem' }}>
+                  <span className="aoe-field-label">Origin</span>
+                  <label className="aoe-radio-label">
+                    <input type="radio" name="aoe-origin-align" value="intersect"
+                      checked={originAlign === 'intersect'} onChange={() => setOriginAlign('intersect')} />
+                    Intersect
+                  </label>
+                  <label className="aoe-radio-label">
+                    <input type="radio" name="aoe-origin-align" value="center"
+                      checked={originAlign === 'center'} onChange={() => setOriginAlign('center')} />
+                    Center
+                  </label>
+                </div>
+              </>
             )}
             {shape === 'rectangle' && (
               <>
@@ -201,6 +219,19 @@ export function AoeModal({ onPlace, isPlacing, onClose }: Props) {
                     <span className="aoe-ft-unit">ft</span>
                   </div>
                 )}
+                <div className="aoe-field-row" style={{ marginTop: '0.35rem' }}>
+                  <span className="aoe-field-label">Origin</span>
+                  <label className="aoe-radio-label">
+                    <input type="radio" name="aoe-origin-align" value="intersect"
+                      checked={originAlign === 'intersect'} onChange={() => setOriginAlign('intersect')} />
+                    Intersect
+                  </label>
+                  <label className="aoe-radio-label">
+                    <input type="radio" name="aoe-origin-align" value="center"
+                      checked={originAlign === 'center'} onChange={() => setOriginAlign('center')} />
+                    Center
+                  </label>
+                </div>
               </>
             )}
             {shape === 'triangle' && (

@@ -1,4 +1,5 @@
 import type { AoeMarker } from '../shared/types/aoe'
+import { getEffectiveAoeSizeFt } from '../shared/types/aoe'
 
 export interface AoeCellResult {
   cellX: number    // column index (integer) — left edge in grid-intersection units
@@ -41,9 +42,12 @@ function isPointInShape(
 
 export function getAffectedSquares(aoe: AoeMarker): AoeCellResult[] {
   const { gridX: ox, gridY: oy, rotation, shape } = aoe
-  const radiusCells  = aoe.radiusFt  / 5
-  const widthCells   = aoe.widthFt   / 5
-  const heightCells  = aoe.heightFt  / 5
+  const { radiusFt, widthFt, heightFt } = getEffectiveAoeSizeFt(
+    shape, aoe.originAlign, aoe.radiusFt, aoe.widthFt, aoe.heightFt,
+  )
+  const radiusCells  = radiusFt  / 5
+  const widthCells   = widthFt   / 5
+  const heightCells  = heightFt  / 5
   const legCells     = aoe.legFt     / 5
   const baseCells    = aoe.baseFt    / 5
 

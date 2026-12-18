@@ -4,7 +4,7 @@ import { VTT_EVENTS } from '../../shared/types/ipc'
 import type { GhostAoePayload, GhostTokenPayload } from '../../shared/types/ipc'
 import { useVttStore } from '../../store/vttStore'
 import type { AoeBlendMode, AoeColor, AoeConfig, AoeMarker } from '../../shared/types/aoe'
-import { AOE_COLOR_HEX } from '../../shared/types/aoe'
+import { AOE_COLOR_HEX, getEffectiveAoeSizeFt } from '../../shared/types/aoe'
 import {
   darkenHexColor,
   getAffectedSquares,
@@ -62,6 +62,7 @@ function MapContextMenu({ x, y, onRemoveAllTokens, onRemoveAllEffects, onRemoveA
 type AoeRenderData = Readonly<{
   shape: string; color: AoeColor; blendMode: AoeBlendMode; rotation: number
   radiusFt: number; widthFt: number; heightFt: number; legFt: number; baseFt: number
+  originAlign?: 'intersect' | 'center'
   gridX: number; gridY: number
 }>
 
@@ -78,6 +79,9 @@ function renderAoeOnCanvas(
   const blendCanvas: GlobalCompositeOperation =
     aoe.blendMode === 'add' ? 'lighter' : aoe.blendMode === 'multiply' ? 'multiply' : 'source-over'
   const rotRad = (aoe.rotation * Math.PI) / 180
+  const { radiusFt, widthFt, heightFt } = getEffectiveAoeSizeFt(
+    aoe.shape, aoe.originAlign, aoe.radiusFt, aoe.widthFt, aoe.heightFt,
+  )
 
   ctx.save()
   ctx.translate(snapX, snapY)
@@ -85,9 +89,9 @@ function renderAoeOnCanvas(
 
   ctx.beginPath()
   if (aoe.shape === 'circle') {
-    ctx.arc(0, 0, aoe.radiusFt * pxPerFt, 0, 2 * Math.PI)
+    ctx.arc(0, 0, radiusFt * pxPerFt, 0, 2 * Math.PI)
   } else if (aoe.shape === 'rectangle') {
-    const w = aoe.widthFt * pxPerFt, h = aoe.heightFt * pxPerFt
+    const w = widthFt * pxPerFt, h = heightFt * pxPerFt
     ctx.rect(0, -h, w, h)
   } else {
     const legPx = aoe.legFt * pxPerFt, basePx = aoe.baseFt * pxPerFt
@@ -127,6 +131,16 @@ function isEdgeCenterSnap(x: number, y: number): boolean {
   return x % 1 !== 0 || y % 1 !== 0
 }
 
+/** Snap to the center of whichever grid cell contains the point (circle/rectangle "center" origin align). */
+function computeCellCenterSnap(
+  fullX: number, fullY: number,
+  cellSize: number, originX: number, originY: number,
+): { intX: number; intY: number } {
+  const gx = (fullX - originX) / cellSize
+  const gy = (fullY - originY) / cellSize
+  return { intX: Math.floor(gx) + 0.5, intY: Math.floor(gy) + 0.5 }
+}
+
 /**
  * For a triangle whose apex is on an edge midpoint, return the rotation that
  * points perpendicularly outward from that edge, nearest to `currentRotation`:
@@ -157,21 +171,34 @@ function computeAoeRotation(
   return currentRotation
 }
 
-/** Snap AOE apex to intersection, edge-center, or nearest of both. */
+/**
+ * Snap an AOE's origin point for placement/drag.
+ * Triangle: apex snaps to intersection, edge-center, or nearest of both (`alignTo`).
+ * Circle/rectangle: origin snaps to a grid intersection, or to the center of
+ * the nearest cell (`originAlign`).
+ */
 function computeAoeSnap(
   fullX: number, fullY: number,
   cellSize: number, originX: number, originY: number,
-  alignTo: 'intersection' | 'center' | 'either' | undefined,
+  aoe: {
+    shape: string
+    alignTo?: 'intersection' | 'center' | 'either'
+    originAlign?: 'intersect' | 'center'
+  },
 ): { intX: number; intY: number } {
-  if (alignTo === 'center') return computeEdgeCenterSnap(fullX, fullY, cellSize, originX, originY)
-  if (alignTo === 'either') {
-    const gx = (fullX - originX) / cellSize
-    const gy = (fullY - originY) / cellSize
-    const ix = Math.round(gx), iy = Math.round(gy)
-    const intDist = (gx - ix) ** 2 + (gy - iy) ** 2
-    const edge = computeEdgeCenterSnap(fullX, fullY, cellSize, originX, originY)
-    const edgeDist = (gx - edge.intX) ** 2 + (gy - edge.intY) ** 2
-    return intDist <= edgeDist ? { intX: ix, intY: iy } : edge
+  if (aoe.shape === 'triangle') {
+    if (aoe.alignTo === 'center') return computeEdgeCenterSnap(fullX, fullY, cellSize, originX, originY)
+    if (aoe.alignTo === 'either') {
+      const gx = (fullX - originX) / cellSize
+      const gy = (fullY - originY) / cellSize
+      const ix = Math.round(gx), iy = Math.round(gy)
+      const intDist = (gx - ix) ** 2 + (gy - iy) ** 2
+      const edge = computeEdgeCenterSnap(fullX, fullY, cellSize, originX, originY)
+      const edgeDist = (gx - edge.intX) ** 2 + (gy - edge.intY) ** 2
+      return intDist <= edgeDist ? { intX: ix, intY: iy } : edge
+    }
+  } else if (aoe.originAlign === 'center') {
+    return computeCellCenterSnap(fullX, fullY, cellSize, originX, originY)
   }
   return {
     intX: Math.round((fullX - originX) / cellSize),
@@ -189,11 +216,14 @@ function hitTestAoeAt(
   const rad = (-aoe.rotation * Math.PI) / 180
   const lx = dx * Math.cos(rad) - dy * Math.sin(rad)
   const ly = dx * Math.sin(rad) + dy * Math.cos(rad)
+  const { radiusFt, widthFt, heightFt } = getEffectiveAoeSizeFt(
+    aoe.shape, aoe.originAlign, aoe.radiusFt, aoe.widthFt, aoe.heightFt,
+  )
   if (aoe.shape === 'circle') {
-    const r = aoe.radiusFt * pxPerFt; return lx * lx + ly * ly <= r * r
+    const r = radiusFt * pxPerFt; return lx * lx + ly * ly <= r * r
   }
   if (aoe.shape === 'rectangle') {
-    const w = aoe.widthFt * pxPerFt, h = aoe.heightFt * pxPerFt
+    const w = widthFt * pxPerFt, h = heightFt * pxPerFt
     return lx >= 0 && lx <= w && ly >= -h && ly <= 0
   }
   const h = aoe.legFt * pxPerFt, b = aoe.baseFt * pxPerFt
@@ -546,10 +576,13 @@ export function StageMap({
         ctx.translate(snapX, snapY)
         ctx.rotate((aoe.rotation * Math.PI) / 180)
         ctx.beginPath()
+        const { radiusFt, widthFt, heightFt } = getEffectiveAoeSizeFt(
+          aoe.shape, aoe.originAlign, aoe.radiusFt, aoe.widthFt, aoe.heightFt,
+        )
         if (aoe.shape === 'circle') {
-          ctx.arc(0, 0, aoe.radiusFt * pxPerFt, 0, 2 * Math.PI)
+          ctx.arc(0, 0, radiusFt * pxPerFt, 0, 2 * Math.PI)
         } else if (aoe.shape === 'rectangle') {
-          const w = aoe.widthFt * pxPerFt, h = aoe.heightFt * pxPerFt
+          const w = widthFt * pxPerFt, h = heightFt * pxPerFt
           ctx.rect(0, -h, w, h)
         } else {
           const lp = aoe.legFt * pxPerFt, bp = aoe.baseFt * pxPerFt
@@ -898,7 +931,7 @@ export function StageMap({
 
     if (activeAoe) {
       const { cellSize, originX, originY } = grid
-      const { intX, intY } = computeAoeSnap(fullX, fullY, cellSize, originX, originY, activeAoe.alignTo)
+      const { intX, intY } = computeAoeSnap(fullX, fullY, cellSize, originX, originY, activeAoe)
       setAoeGhost((prev) => prev?.intX === intX && prev?.intY === intY ? prev : { intX, intY })
 
       if (playerReady) {
@@ -926,7 +959,7 @@ export function StageMap({
 
     if (aoeDrag.current) {
       const { cellSize, originX, originY } = grid
-      const { intX, intY } = computeAoeSnap(fullX, fullY, cellSize, originX, originY, aoeDrag.current.marker.alignTo)
+      const { intX, intY } = computeAoeSnap(fullX, fullY, cellSize, originX, originY, aoeDrag.current.marker)
       const newIntX = Math.max(0, intX - aoeDrag.current.offsetIntX)
       const newIntY = Math.max(0, intY - aoeDrag.current.offsetIntY)
       if (newIntX !== aoeDrag.current.currentIntX || newIntY !== aoeDrag.current.currentIntY) {
@@ -947,7 +980,7 @@ export function StageMap({
 
     if (activeAoe) {
       const { cellSize, originX, originY } = grid
-      const { intX, intY } = computeAoeSnap(fullX, fullY, cellSize, originX, originY, activeAoe.alignTo)
+      const { intX, intY } = computeAoeSnap(fullX, fullY, cellSize, originX, originY, activeAoe)
       placeAoe(intX, intY); return
     }
 
@@ -964,7 +997,7 @@ export function StageMap({
     if (aoe) {
       setActiveEntity({ id: aoe.id, type: 'aoe' })
       const { cellSize, originX, originY } = grid
-      const { intX, intY } = computeAoeSnap(fullX, fullY, cellSize, originX, originY, aoe.alignTo)
+      const { intX, intY } = computeAoeSnap(fullX, fullY, cellSize, originX, originY, aoe)
       aoeDrag.current = { marker: aoe, offsetIntX: intX - aoe.gridX, offsetIntY: intY - aoe.gridY, currentIntX: aoe.gridX, currentIntY: aoe.gridY }
       return
     }

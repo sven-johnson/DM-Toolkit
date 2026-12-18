@@ -9,6 +9,7 @@ import {
 } from '../../lib/vttDatabase'
 
 type AlignTo = 'intersection' | 'center' | 'either'
+type OriginAlign = 'intersect' | 'center'
 
 interface Props {
   onPlace: (config: AoeConfig) => void
@@ -25,6 +26,7 @@ export function AoePanel({ onPlace, isPlacing }: Props) {
   const [baseFt, setBaseFt] = useState(30)
   const [triLocked, setTriLocked] = useState(true)
   const [alignTo, setAlignTo] = useState<AlignTo>('intersection')
+  const [originAlign, setOriginAlign] = useState<OriginAlign>('intersect')
   const [color, setColor] = useState<AoeColor>('red')
   const [blendMode, setBlendMode] = useState<AoeBlendMode>('multiply')
   const [opacity, setOpacity] = useState(0.5)
@@ -66,7 +68,7 @@ export function AoePanel({ onPlace, isPlacing }: Props) {
   }
 
   function handlePlace() {
-    onPlace({ shape, color, blendMode, opacity, rotation: 0, radiusFt, widthFt, heightFt, legFt, baseFt, alignTo })
+    onPlace({ shape, color, blendMode, opacity, rotation: 0, radiusFt, widthFt, heightFt, legFt, baseFt, alignTo, originAlign })
   }
 
   function applyPreset(p: AoePreset) {
@@ -80,6 +82,7 @@ export function AoePanel({ onPlace, isPlacing }: Props) {
     setLegFt(p.legFt)
     setBaseFt(p.baseFt)
     setAlignTo(p.alignTo)
+    setOriginAlign(p.originAlign)
     setRectLocked(p.widthFt === p.heightFt)
     setTriLocked(p.legFt === p.baseFt)
   }
@@ -103,6 +106,7 @@ export function AoePanel({ onPlace, isPlacing }: Props) {
         legFt,
         baseFt,
         alignTo,
+        originAlign,
         rotation: 0,
       })
       setPresetName('')
@@ -147,12 +151,27 @@ export function AoePanel({ onPlace, isPlacing }: Props) {
 
       {/* Dimensions */}
       {shape === 'circle' && (
-        <div className="aoe-field-row">
-          <span className="aoe-field-label">Radius</span>
-          <input className="aoe-ft-input" type="number" min={1} value={radiusFt}
-            onChange={(e) => setRadiusFt(clamp(Number(e.target.value)))} />
-          <span className="aoe-ft-unit">ft</span>
-        </div>
+        <>
+          <div className="aoe-field-row">
+            <span className="aoe-field-label">Radius</span>
+            <input className="aoe-ft-input" type="number" min={1} value={radiusFt}
+              onChange={(e) => setRadiusFt(clamp(Number(e.target.value)))} />
+            <span className="aoe-ft-unit">ft</span>
+          </div>
+          <div className="aoe-field-row" style={{ marginTop: '0.35rem' }}>
+            <span className="aoe-field-label">Origin</span>
+            <label className="aoe-radio-label">
+              <input type="radio" name="aoe-origin-align" value="intersect"
+                checked={originAlign === 'intersect'} onChange={() => setOriginAlign('intersect')} />
+              Intersect
+            </label>
+            <label className="aoe-radio-label">
+              <input type="radio" name="aoe-origin-align" value="center"
+                checked={originAlign === 'center'} onChange={() => setOriginAlign('center')} />
+              Center
+            </label>
+          </div>
+        </>
       )}
 
       {shape === 'rectangle' && (
@@ -178,6 +197,19 @@ export function AoePanel({ onPlace, isPlacing }: Props) {
               <span className="aoe-ft-unit">ft</span>
             </div>
           )}
+          <div className="aoe-field-row" style={{ marginTop: '0.35rem' }}>
+            <span className="aoe-field-label">Origin</span>
+            <label className="aoe-radio-label">
+              <input type="radio" name="aoe-origin-align" value="intersect"
+                checked={originAlign === 'intersect'} onChange={() => setOriginAlign('intersect')} />
+              Intersect
+            </label>
+            <label className="aoe-radio-label">
+              <input type="radio" name="aoe-origin-align" value="center"
+                checked={originAlign === 'center'} onChange={() => setOriginAlign('center')} />
+              Center
+            </label>
+          </div>
         </>
       )}
 

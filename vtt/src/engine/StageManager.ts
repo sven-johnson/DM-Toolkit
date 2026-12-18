@@ -6,7 +6,7 @@ import { GridLayer } from './layers/GridLayer'
 import { ShowcaseLayer } from './layers/ShowcaseLayer'
 import { TokenLayer } from './layers/TokenLayer'
 import type { AoeMarker } from '../shared/types/aoe'
-import { AOE_COLOR_NUM } from '../shared/types/aoe'
+import { AOE_COLOR_NUM, getEffectiveAoeSizeFt } from '../shared/types/aoe'
 import type { GhostAoePayload, GhostTokenPayload, LayerName, ShowcaseSetPayload } from '../shared/types/ipc'
 import type { Effect, Token } from '../shared/types/tokens'
 import type { GridConfig } from '../store/vttStore'
@@ -202,12 +202,15 @@ export class StageManager {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     ;(stroke as any).blendMode = 'normal'
 
+    const { radiusFt, widthFt, heightFt } = getEffectiveAoeSizeFt(
+      payload.shape, payload.originAlign, payload.radiusFt, payload.widthFt, payload.heightFt,
+    )
     if (payload.shape === 'circle') {
-      const r = payload.radiusFt * pxPerFt
+      const r = radiusFt * pxPerFt
       fill.circle(0, 0, r).fill({ color: colorNum })
       stroke.circle(0, 0, r).stroke({ color: 0x000000, width: 2 })
     } else if (payload.shape === 'rectangle') {
-      const w = payload.widthFt * pxPerFt, h = payload.heightFt * pxPerFt
+      const w = widthFt * pxPerFt, h = heightFt * pxPerFt
       fill.rect(0, -h, w, h).fill({ color: colorNum })
       stroke.rect(0, -h, w, h).stroke({ color: 0x000000, width: 2 })
     } else {

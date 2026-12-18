@@ -1,6 +1,6 @@
 import { Container, Graphics } from 'pixi.js'
 import type { AoeMarker } from '../../shared/types/aoe'
-import { AOE_COLOR_HEX, AOE_COLOR_NUM } from '../../shared/types/aoe'
+import { AOE_COLOR_HEX, AOE_COLOR_NUM, getEffectiveAoeSizeFt } from '../../shared/types/aoe'
 import {
   darkenHexColorNum,
   getAffectedSquares,
@@ -23,13 +23,16 @@ function drawAoeShape(
   fill: { color: number } | null,
   stroke: { color: number; width: number } | null,
 ): void {
+  const { radiusFt, widthFt, heightFt } = getEffectiveAoeSizeFt(
+    aoe.shape, aoe.originAlign, aoe.radiusFt, aoe.widthFt, aoe.heightFt,
+  )
   if (aoe.shape === 'circle') {
-    const r = aoe.radiusFt * pxPerFt
+    const r = radiusFt * pxPerFt
     const p = g.circle(0, 0, r)
     if (fill) p.fill(fill)
     if (stroke) p.stroke(stroke)
   } else if (aoe.shape === 'rectangle') {
-    const w = aoe.widthFt * pxPerFt, h = aoe.heightFt * pxPerFt
+    const w = widthFt * pxPerFt, h = heightFt * pxPerFt
     const p = g.rect(0, -h, w, h)
     if (fill) p.fill(fill)
     if (stroke) p.stroke(stroke)

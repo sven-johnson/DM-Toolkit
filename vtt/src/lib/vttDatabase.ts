@@ -39,6 +39,7 @@ export interface AoePreset {
   legFt: number
   baseFt: number
   alignTo: 'intersection' | 'center' | 'either'
+  originAlign: 'intersect' | 'center'
   rotation: number
 }
 
@@ -60,21 +61,29 @@ async function getDb(): Promise<Database> {
   `)
   await _db.execute(`
     CREATE TABLE IF NOT EXISTS aoe_presets (
-      id         TEXT    PRIMARY KEY,
-      name       TEXT    NOT NULL,
-      shape      TEXT    NOT NULL,
-      color      TEXT    NOT NULL,
-      blend_mode TEXT    NOT NULL,
-      opacity    REAL    NOT NULL,
-      radius_ft  REAL    NOT NULL,
-      width_ft   REAL    NOT NULL,
-      height_ft  REAL    NOT NULL,
-      leg_ft     REAL    NOT NULL,
-      base_ft    REAL    NOT NULL,
-      align_to   TEXT    NOT NULL,
-      rotation   REAL    NOT NULL
+      id            TEXT    PRIMARY KEY,
+      name          TEXT    NOT NULL,
+      shape         TEXT    NOT NULL,
+      color         TEXT    NOT NULL,
+      blend_mode    TEXT    NOT NULL,
+      opacity       REAL    NOT NULL,
+      radius_ft     REAL    NOT NULL,
+      width_ft      REAL    NOT NULL,
+      height_ft     REAL    NOT NULL,
+      leg_ft        REAL    NOT NULL,
+      base_ft       REAL    NOT NULL,
+      align_to      TEXT    NOT NULL,
+      origin_align  TEXT    NOT NULL DEFAULT 'intersect',
+      rotation      REAL    NOT NULL
     )
   `)
+  // Migration for databases created before origin_align existed —
+  // CREATE TABLE IF NOT EXISTS above is a no-op on those.
+  try {
+    await _db.execute(`ALTER TABLE aoe_presets ADD COLUMN origin_align TEXT NOT NULL DEFAULT 'intersect'`)
+  } catch {
+    // Column already exists — fine.
+  }
   return _db
 }
 
@@ -132,6 +141,7 @@ interface AoePresetRow {
   leg_ft: number
   base_ft: number
   align_to: string
+  origin_align: string
   rotation: number
 }
 
@@ -153,6 +163,7 @@ export async function loadAoePresets(): Promise<AoePreset[]> {
     legFt: r.leg_ft,
     baseFt: r.base_ft,
     alignTo: r.align_to as AoePreset['alignTo'],
+    originAlign: (r.origin_align as AoePreset['originAlign']) ?? 'intersect',
     rotation: r.rotation,
   }))
 }
@@ -162,12 +173,12 @@ export async function saveAoePreset(preset: AoePreset): Promise<void> {
   await db.execute(
     `INSERT INTO aoe_presets
        (id, name, shape, color, blend_mode, opacity,
-        radius_ft, width_ft, height_ft, leg_ft, base_ft, align_to, rotation)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        radius_ft, width_ft, height_ft, leg_ft, base_ft, align_to, origin_align, rotation)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       preset.id, preset.name, preset.shape, preset.color, preset.blendMode,
       preset.opacity, preset.radiusFt, preset.widthFt, preset.heightFt,
-      preset.legFt, preset.baseFt, preset.alignTo, preset.rotation,
+      preset.legFt, preset.baseFt, preset.alignTo, preset.originAlign, preset.rotation,
     ],
   )
 }
