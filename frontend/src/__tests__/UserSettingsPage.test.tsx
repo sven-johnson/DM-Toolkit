@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
@@ -7,10 +8,13 @@ import { server } from '../test/server'
 import { BASE } from '../test/handlers'
 
 function renderPage() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
-    <ThemeProvider>
-      <UserSettingsPage />
-    </ThemeProvider>,
+    <QueryClientProvider client={qc}>
+      <ThemeProvider>
+        <UserSettingsPage />
+      </ThemeProvider>
+    </QueryClientProvider>,
   )
 }
 
@@ -37,6 +41,35 @@ test('shows placeholder email as "Not set" with an "Add email" prompt', async ()
   renderPage()
   await waitFor(() => expect(screen.getByText('Not set')).toBeInTheDocument())
   expect(screen.getByRole('button', { name: 'Add email' })).toBeInTheDocument()
+})
+
+// ---------------------------------------------------------------------------
+// Combat Balance section (GM profile)
+// ---------------------------------------------------------------------------
+
+test('Combat Balance shows the GM profile select populated from the API', async () => {
+  server.use(
+    http.get(`${BASE}/monster-factory/profiles`, () =>
+      HttpResponse.json([{ id: 'gm-1', name: 'Default', is_default: true }]),
+    ),
+  )
+  renderPage()
+  await waitFor(() => expect(screen.getByText('Combat Balance')).toBeInTheDocument())
+  expect(screen.getByRole('option', { name: 'Default (default)' })).toBeInTheDocument()
+})
+
+test('Manage Profiles opens the GM profile modal', async () => {
+  const user = userEvent.setup()
+  server.use(
+    http.get(`${BASE}/monster-factory/profiles`, () =>
+      HttpResponse.json([{ id: 'gm-1', name: 'Default', is_default: true }]),
+    ),
+    http.get(`${BASE}/monster-factory/profiles/presets`, () => HttpResponse.json([])),
+  )
+  renderPage()
+  await waitFor(() => screen.getByText('Manage Profiles'))
+  await user.click(screen.getByText('Manage Profiles'))
+  await waitFor(() => expect(screen.getByText('GM Profiles')).toBeInTheDocument())
 })
 
 // ---------------------------------------------------------------------------

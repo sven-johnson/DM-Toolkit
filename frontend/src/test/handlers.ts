@@ -85,6 +85,15 @@ export const handlers = [
     return HttpResponse.json({ id: 'u1', username: 'testuser', email: body.new_email.trim().toLowerCase(), is_admin: true })
   }),
 
+  // GM profiles (Combat Balance settings) -- default empty list; tests that
+  // care about specific profiles override this with server.use(...). The
+  // presets handler is also registered here (rather than only per-test) so
+  // that a GMProfileModal fetch still in flight after a test unmounts (React
+  // Query doesn't abort the underlying XHR on unmount) doesn't trip
+  // onUnhandledRequest: "error" in a later, unrelated test.
+  http.get(`${BASE}/monster-factory/profiles`, () => HttpResponse.json([])),
+  http.get(`${BASE}/monster-factory/profiles/presets`, () => HttpResponse.json([])),
+
   // Invites
   http.post(`${BASE}/api/invites`, async ({ request }) => {
     const body = (await request.json()) as { email: string; campaign_id: string | null }

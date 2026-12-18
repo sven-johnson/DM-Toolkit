@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import apiClient from '../api/client'
 import { useTheme } from '../context/ThemeContext'
 import { InviteCreator } from '../components/InviteCreator'
+import { useGMProfiles, useDefaultGMProfile } from '../hooks/useMonsterFactory'
+import { GMProfileModal } from '../components/MonsterFactory/GMProfileModal'
 
 // ---------------------------------------------------------------------------
 // JSON schema download helper
@@ -298,6 +300,12 @@ export function UserSettingsPage() {
   const [showEditModal, setShowEditModal] = useState(false)
   const [showEditEmailModal, setShowEditEmailModal] = useState(false)
 
+  const { data: gmProfiles = [], isLoading: gmProfilesLoading } = useGMProfiles()
+  const { data: defaultGMProfile } = useDefaultGMProfile()
+  const [selectedGMProfileId, setSelectedGMProfileId] = useState('')
+  const [gmProfileModalOpen, setGMProfileModalOpen] = useState(false)
+  const resolvedGMProfileId = selectedGMProfileId || defaultGMProfile?.id || ''
+
   // Password form
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
@@ -392,6 +400,34 @@ export function UserSettingsPage() {
             disabled={loadingUser}
           >
             {email.endsWith('@placeholder.invalid') ? 'Add email' : 'Edit'}
+          </button>
+        </div>
+      </div>
+
+      <div className="settings-section">
+        <h2 className="settings-section-title">Combat Balance</h2>
+        <div className="settings-row">
+          <div className="settings-row-label">GM Profile</div>
+          <select
+            className="settings-select"
+            value={resolvedGMProfileId}
+            onChange={(e) => setSelectedGMProfileId(e.target.value)}
+            disabled={gmProfilesLoading}
+            aria-label="Select GM profile"
+          >
+            {gmProfilesLoading && <option value="">Loading…</option>}
+            {gmProfiles.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}{p.is_default ? ' (default)' : ''}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="settings-link-btn"
+            onClick={() => setGMProfileModalOpen(true)}
+          >
+            Manage Profiles
           </button>
         </div>
       </div>
@@ -495,6 +531,12 @@ export function UserSettingsPage() {
           }}
         />
       )}
+
+      <GMProfileModal
+        isOpen={gmProfileModalOpen}
+        onClose={() => setGMProfileModalOpen(false)}
+        onProfileChange={(id) => setSelectedGMProfileId(id)}
+      />
     </div>
   )
 }

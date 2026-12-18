@@ -80,37 +80,91 @@ a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 
 /* ============================================================
-   Nav
+   Nav (left sidebar)
    ============================================================ */
-.nav {
+.app-shell {
+  display: flex;
+  align-items: stretch;
+  min-height: 100dvh;
+}
+
+.app-shell > .sidenav {
+  flex: 0 0 220px;
+}
+
+.app-shell > :not(.sidenav) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sidenav {
   background: var(--bg-card);
-  border-bottom: 1px solid var(--border);
+  border-right: 1px solid var(--border);
   position: sticky;
   top: 0;
+  height: 100dvh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 1.25rem 0.75rem;
+  gap: 1rem;
   z-index: 100;
 }
 
-.nav-inner {
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 0 1.5rem;
-  display: flex;
-  align-items: center;
-  gap: 2rem;
-  height: 48px;
-}
-
-.nav-brand {
+.sidenav .nav-brand {
   font-family: var(--serif);
   font-weight: 400;
   color: var(--text-heading);
   font-size: 1.5rem;
   letter-spacing: 0;
+  padding: 0 0.5rem;
 }
 
-.nav-links {
+.sidenav-groups {
   display: flex;
-  gap: 0.25rem;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.sidenav-group-label {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  background: none;
+  border: none;
+  padding: 0.4rem 0.5rem;
+  font-family: var(--sans);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.sidenav-chevron {
+  display: inline-block;
+  transition: transform 0.15s;
+}
+
+.sidenav-chevron--collapsed {
+  transform: rotate(-90deg);
+}
+
+.sidenav-group-links {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.sidenav-bottom {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  border-top: 1px solid var(--border);
+  padding-top: 0.75rem;
 }
 
 .nav-link {
@@ -122,6 +176,7 @@ a:hover { text-decoration: underline; }
   font-weight: 500;
   transition: color 0.15s, background 0.15s;
   text-decoration: none;
+  text-align: left;
 }
 
 .nav-link:hover {
@@ -135,19 +190,11 @@ a:hover { text-decoration: underline; }
   background: rgba(91, 106, 255, 0.12);
 }
 
-.nav-actions {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-}
-
 .nav-logout {
   background: none;
   border: none;
   cursor: pointer;
   font-family: var(--sans);
-  font-size: 0.875rem;
 }
 
 /* ============================================================
@@ -2598,22 +2645,6 @@ input.scene-title-input {
 }
 
 /* ============================================================
-   Nav settings icon
-   ============================================================ */
-.nav-settings {
-  font-size: 1rem;
-  line-height: 1;
-  padding: 0 0.15rem;
-  opacity: 0.75;
-  transition: opacity 0.15s;
-}
-
-.nav-settings:hover,
-.nav-settings.active {
-  opacity: 1;
-}
-
-/* ============================================================
    User settings page
    ============================================================ */
 .settings-section {
@@ -2657,6 +2688,30 @@ input.scene-title-input {
   display: flex;
   flex-direction: column;
   gap: 0.85rem;
+}
+
+.settings-select {
+  background: var(--bg-input);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.3rem 0.6rem;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.settings-link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent);
+  font-size: 0.875rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.settings-link-btn:hover {
+  text-decoration: underline;
 }
 
 .toggle-switch {

@@ -17,7 +17,6 @@ import { WikiEditorPage } from './pages/WikiEditorPage'
 import { UserSettingsPage } from './pages/UserSettingsPage'
 import { InvitePage } from './pages/InvitePage'
 import { DownloadPage } from './pages/DownloadPage'
-import { MonsterFactoryPage } from './pages/MonsterFactory'
 import { MonsterLibraryListPage } from './pages/MonsterLibraryListPage'
 import { MonsterDetailPage } from './pages/MonsterDetailPage'
 import { MonsterEditorPage } from './pages/MonsterEditorPage'
@@ -60,7 +59,7 @@ function AppLayout() {
     || /^\/planned-combats\/[^/]+\/summary$/.test(location.pathname)
 
   return (
-    <>
+    <div className={hideNav ? '' : 'app-shell'}>
       {!hideNav && <Nav />}
       <Routes>
         <Route path="/login" element={<LoginPage />} />
@@ -307,18 +306,10 @@ function AppLayout() {
             </RequireAuth>
           }
         />
-        <Route
-          path="/monster-factory"
-          element={
-            <RequireAuth>
-              <MonsterFactoryPage />
-            </RequireAuth>
-          }
-        />
         <Route path="/download" element={<DownloadPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
-    </>
+    </div>
   )
 }
 
