@@ -15,7 +15,7 @@ function makeEncounter(overrides: Partial<SavedEncounter> = {}): SavedEncounter 
     preset_id: null, campaign_id: 'camp-1', nova_rounds: '1.0', sustained_rounds: '2.0',
     tpk_rounds: '6.0', target_player_hit_pct: 55, target_monster_hit_pct: 60, baseline_ac: null,
     balance_mode: 'white_box', model_adjustments: null, notes: null, status: 'draft',
-    created_at: '2024-01-01', encounter_monsters: [], total_monster_count: 0,
+    created_at: '2024-01-01', updated_at: '2024-01-01', encounter_monsters: [], total_monster_count: 0,
     resolved_entries: {}, tally: null,
     ...overrides,
   }

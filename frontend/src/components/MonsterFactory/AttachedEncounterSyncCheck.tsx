@@ -24,8 +24,9 @@ export function AttachedEncounterSyncCheck({ sceneId, queryKey, encounterId, ene
 
   if (!encounter) return null
 
+  const liveEncounter = encounter
   const snapshotUpdatedAt = enemies[0]?.attached_encounter_updated_at ?? null
-  const stale = snapshotUpdatedAt !== encounter.updated_at
+  const stale = snapshotUpdatedAt !== liveEncounter.updated_at
   if (!stale) return null
 
   async function handleResync() {
@@ -34,14 +35,14 @@ export function AttachedEncounterSyncCheck({ sceneId, queryKey, encounterId, ene
       for (const enemy of enemies) {
         await deleteEnemy.mutateAsync({ sceneId, enemyId: enemy.id })
       }
-      for (const sem of encounter.encounter_monsters) {
+      for (const sem of liveEncounter.encounter_monsters) {
         await addEnemy.mutateAsync({
           sceneId,
           name: sem.name_override ?? sem.monster_stat_block.name,
           quantity: sem.count,
           saved_encounter_monster_id: sem.id,
-          attached_saved_encounter_id: encounter.id,
-          attached_encounter_updated_at: encounter.updated_at,
+          attached_saved_encounter_id: liveEncounter.id,
+          attached_encounter_updated_at: liveEncounter.updated_at,
         })
       }
     } finally {
@@ -51,7 +52,7 @@ export function AttachedEncounterSyncCheck({ sceneId, queryKey, encounterId, ene
 
   return (
     <div className="scene-resync-banner">
-      <span>"{encounter.name}" changed since it was attached.</span>
+      <span>"{liveEncounter.name}" changed since it was attached.</span>
       <button
         type="button"
         className="btn-ghost btn-sm"

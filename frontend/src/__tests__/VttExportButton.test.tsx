@@ -22,10 +22,10 @@ test('clicking "Export for VTT" reveals the download options', () => {
 })
 
 test('Download JSON requests format=json, include_notes=false by default, and triggers a blob download', async () => {
-  let capturedParams: URLSearchParams | null = null
+  const captured: { params: URLSearchParams | null } = { params: null }
   server.use(
     http.get(`${BASE}/monster-factory/encounters/enc-1/export/vtt`, ({ request }) => {
-      capturedParams = new URL(request.url).searchParams
+      captured.params = new URL(request.url).searchParams
       return HttpResponse.json({ schema_version: 'dmtoolkit.planned_combat.v1', combat: {}, monsters: [] })
     }),
   )
@@ -33,17 +33,17 @@ test('Download JSON requests format=json, include_notes=false by default, and tr
   fireEvent.click(screen.getByRole('button', { name: 'Export for VTT' }))
   fireEvent.click(screen.getByRole('button', { name: 'Download JSON' }))
 
-  await waitFor(() => expect(capturedParams).not.toBeNull())
-  expect(capturedParams?.get('format')).toBe('json')
-  expect(capturedParams?.get('include_notes')).toBe('false')
+  await waitFor(() => expect(captured.params).not.toBeNull())
+  expect(captured.params?.get('format')).toBe('json')
+  expect(captured.params?.get('include_notes')).toBe('false')
   await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalled())
 })
 
 test('checking "Include my DM notes" is reflected in the next download request', async () => {
-  let capturedParams: URLSearchParams | null = null
+  const captured: { params: URLSearchParams | null } = { params: null }
   server.use(
     http.get(`${BASE}/monster-factory/encounters/enc-1/export/vtt`, ({ request }) => {
-      capturedParams = new URL(request.url).searchParams
+      captured.params = new URL(request.url).searchParams
       return HttpResponse.json({ schema_version: 'dmtoolkit.planned_combat.v1', combat: {}, monsters: [] })
     }),
   )
@@ -52,15 +52,15 @@ test('checking "Include my DM notes" is reflected in the next download request',
   fireEvent.click(screen.getByLabelText('Include my DM notes'))
   fireEvent.click(screen.getByRole('button', { name: 'Download JSON' }))
 
-  await waitFor(() => expect(capturedParams).not.toBeNull())
-  expect(capturedParams?.get('include_notes')).toBe('true')
+  await waitFor(() => expect(captured.params).not.toBeNull())
+  expect(captured.params?.get('include_notes')).toBe('true')
 })
 
 test('Download .zip requests format=zip', async () => {
-  let capturedParams: URLSearchParams | null = null
+  const captured: { params: URLSearchParams | null } = { params: null }
   server.use(
     http.get(`${BASE}/monster-factory/encounters/enc-1/export/vtt`, ({ request }) => {
-      capturedParams = new URL(request.url).searchParams
+      captured.params = new URL(request.url).searchParams
       return new HttpResponse(new Blob(['zip-bytes']), { headers: { 'Content-Type': 'application/zip' } })
     }),
   )
@@ -68,7 +68,7 @@ test('Download .zip requests format=zip', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Export for VTT' }))
   fireEvent.click(screen.getByRole('button', { name: 'Download .zip (with images)' }))
 
-  await waitFor(() => expect(capturedParams).not.toBeNull())
-  expect(capturedParams?.get('format')).toBe('zip')
+  await waitFor(() => expect(captured.params).not.toBeNull())
+  expect(captured.params?.get('format')).toBe('zip')
   await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalled())
 })

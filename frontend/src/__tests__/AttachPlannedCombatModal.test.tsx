@@ -76,19 +76,19 @@ test('shows an empty state when there are no planned combats', async () => {
 })
 
 test('typing in the search box filters by name', async () => {
-  let capturedParams: URLSearchParams | null = null
+  const captured: { params: URLSearchParams | null } = { params: null }
   server.use(
     http.get(`${BASE}/monster-factory/encounters`, ({ request }) => {
-      capturedParams = new URL(request.url).searchParams
+      captured.params = new URL(request.url).searchParams
       return HttpResponse.json({ items: [], total: 0, page: 1, per_page: 50 })
     }),
   )
   renderModal()
-  await waitFor(() => expect(capturedParams).not.toBeNull())
+  await waitFor(() => expect(captured.params).not.toBeNull())
 
   fireEvent.change(screen.getByPlaceholderText('Search planned combats…'), { target: { value: 'Goblin' } })
-  await waitFor(() => expect(capturedParams?.get('name')).toBe('Goblin'))
-  expect(capturedParams?.get('campaign_id')).toBe('camp-1')
+  await waitFor(() => expect(captured.params?.get('name')).toBe('Goblin'))
+  expect(captured.params?.get('campaign_id')).toBe('camp-1')
 })
 
 test('selecting a combat and confirming adds one enemy per entry with the attach snapshot', async () => {
